@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -219,52 +220,56 @@ func TestProfileRecoveryWaitersResumeWhenProbeOpensBeforeWait(t *testing.T) {
 func TestProfileRecoveryWaitKeepsQuotaResetAndCancellation(t *testing.T) {
 	for _, scenario := range []string{"quota_reset", "cancelled"} {
 		t.Run(scenario, func(t *testing.T) {
-			config := runtimeTestConfig()
-			config.Profiles[0].WaitForRecovery = true
-			config.Profiles[0].Members = config.Profiles[0].Members[:1]
-			config.Candidates = config.Candidates[:1]
-			var probing atomic.Bool
-			probing.Store(true)
-			config.PrepareCandidate = func(candidate DispatchCandidate, model, override string) DispatchCandidate {
-				candidate = CopyCandidateForModel(candidate, model, override)
-				if probing.Load() {
-					candidate.Health = HealthState{CoolingDown: true, Reason: "account_probe_in_progress"}
+			synctest.Test(t, func(t *testing.T) {
+				config := runtimeTestConfig()
+				config.Profiles[0].WaitForRecovery = true
+				config.Profiles[0].Members = config.Profiles[0].Members[:1]
+				config.Candidates = config.Candidates[:1]
+				var probing atomic.Bool
+				probing.Store(true)
+				config.PrepareCandidate = func(candidate DispatchCandidate, model, override string) DispatchCandidate {
+					candidate = CopyCandidateForModel(candidate, model, override)
+					if probing.Load() {
+						candidate.Health = HealthState{CoolingDown: true, Reason: "account_probe_in_progress"}
+					}
+					return candidate
 				}
-				return candidate
-			}
-			reset := time.Now().Add(60 * time.Millisecond)
-			if scenario == "quota_reset" {
-				full := 100.0
-				config.Candidates[0].Quota.Windows = []QuotaSnapshot{{ModelScope: "*", UsedPercent: &full, ResetAt: &reset, ExpiresAt: reset.Add(time.Hour)}}
-			}
-			runtime := NewProfileRuntime(config)
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			plan := runtime.Plan(ctx, 0, "test", false, TurnInput{}, false)
-			plan.Budget = NewBudget(2, time.Second)
-			timer := time.AfterFunc(20*time.Millisecond, func() {
+				reset := time.Now().Add(60 * time.Millisecond)
 				if scenario == "quota_reset" {
-					probing.Store(false)
-				} else {
-					cancel()
+					full := 100.0
+					config.Candidates[0].Quota.Windows = []QuotaSnapshot{{ModelScope: "*", UsedPercent: &full, ResetAt: &reset, ExpiresAt: reset.Add(time.Hour)}}
+				}
+				runtime := NewProfileRuntime(config)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				plan := runtime.Plan(ctx, 0, "test", false, TurnInput{}, false)
+				plan.Budget = NewBudget(2, time.Second)
+				timer := time.AfterFunc(20*time.Millisecond, func() {
+					if scenario == "quota_reset" {
+						probing.Store(false)
+					} else {
+						cancel()
+					}
+				})
+				defer timer.Stop()
+				recovered, err := runtime.WaitForRecovery(ctx, &plan, func(DispatchCandidate) (time.Time, bool) {
+					return time.Time{}, !probing.Load()
+				})
+				trace := plan.Trace()
+				if trace.Attempts != 0 || trace.WaitMS <= 0 {
+					t.Fatalf("waiting fabricated an attempt or lost wait time: attempts=%d wait=%d", trace.Attempts, trace.WaitMS)
+				}
+				if scenario == "quota_reset" {
+					if now := time.Now(); err != nil || !recovered || !now.Equal(reset) {
+						t.Fatalf("expected recovery at quota reset: recovered=%t err=%v now=%v want=%v", recovered, err, now, reset)
+					}
+					if next := trace.NextRecoveryAt; next == nil || !next.Equal(reset) {
+						t.Fatalf("recovery trace timestamp=%v want=%v", next, reset)
+					}
+				} else if recovered || !errors.Is(err, context.Canceled) || trace.NextRecoveryAt != nil {
+					t.Fatalf("probe wait ignored cancellation: recovered=%t err=%v reset=%v", recovered, err, trace.NextRecoveryAt)
 				}
 			})
-			defer timer.Stop()
-			recovered, err := runtime.WaitForRecovery(ctx, &plan, func(DispatchCandidate) (time.Time, bool) {
-				return time.Time{}, !probing.Load()
-			})
-			trace := plan.Trace()
-			if trace.Attempts != 0 || trace.WaitMS <= 0 {
-				t.Fatalf("waiting fabricated an attempt or lost wait time: attempts=%d wait=%d", trace.Attempts, trace.WaitMS)
-			}
-			if scenario == "quota_reset" {
-				// The budget converts a delay back to an instant using a later clock read.
-				if err != nil || !recovered || trace.NextRecoveryAt == nil || trace.NextRecoveryAt.Before(reset) || trace.NextRecoveryAt.After(reset.Add(10*time.Millisecond)) || time.Now().Before(reset) {
-					t.Fatalf("probe completion bypassed the quota reset: recovered=%t err=%v reset=%v", recovered, err, trace.NextRecoveryAt)
-				}
-			} else if recovered || !errors.Is(err, context.Canceled) || trace.NextRecoveryAt != nil {
-				t.Fatalf("probe wait ignored cancellation: recovered=%t err=%v reset=%v", recovered, err, trace.NextRecoveryAt)
-			}
 		})
 	}
 }
