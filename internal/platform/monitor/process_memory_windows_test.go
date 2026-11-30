@@ -3,9 +3,9 @@
 package monitor
 
 import (
+	"os"
 	"runtime"
 	"testing"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -18,21 +18,24 @@ func TestProcessMemoryIncludesNativeAllocationsOutsideGoHeap(t *testing.T) {
 	}
 	var goBefore, goAfter runtime.MemStats
 	runtime.ReadMemStats(&goBefore)
-	kernel := windows.NewLazySystemDLL("kernel32.dll")
 	const size = 16 << 20
-	address, _, allocErr := kernel.NewProc("VirtualAlloc").Call(0, size, 0x3000, 0x04)
-	if address == 0 {
-		t.Fatal(allocErr)
+	address, err := windows.VirtualAlloc(0, size, windows.MEM_RESERVE|windows.MEM_COMMIT, windows.PAGE_READWRITE)
+	if err != nil {
+		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ok, _, err := kernel.NewProc("VirtualFree").Call(address, 0, 0x8000)
-		if ok == 0 {
+		if err := windows.VirtualFree(address, 0, windows.MEM_RELEASE); err != nil {
 			t.Error(err)
 		}
 	})
-	buffer := unsafe.Slice((*byte)(unsafe.Pointer(address)), size)
-	for i := 0; i < len(buffer); i += 4096 {
-		buffer[i] = 1
+	// Touch each page so the allocation contributes to the working set.
+	process := windows.CurrentProcess()
+	value := byte(1)
+	pageSize := uintptr(os.Getpagesize())
+	for offset := uintptr(0); offset < size; offset += pageSize {
+		if err := windows.WriteProcessMemory(process, address+offset, &value, 1, nil); err != nil {
+			t.Fatalf("touch native page at offset %d: %v", offset, err)
+		}
 	}
 	after, err := CurrentProcessMemory()
 	if err != nil {

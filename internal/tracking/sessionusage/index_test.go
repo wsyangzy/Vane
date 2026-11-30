@@ -165,6 +165,12 @@ func TestLegacyIndexImportsOnceAndPreservesRollbackFile(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(t.TempDir(), "index.gob")
 	file := writeLog(t, root, "sessions/a.jsonl", meta+count("10:00:00", use1, use1))
+	// The legacy reader walked the resolved root, so its keys used the
+	// resolved path even when the temporary directory was reached via a symlink.
+	file, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	info, err := os.Stat(file)
 	if err != nil {
 		t.Fatal(err)
@@ -193,8 +199,8 @@ func TestLegacyIndexImportsOnceAndPreservesRollbackFile(t *testing.T) {
 	if calls := query(t, r, Roots{Codex: root}); len(calls) != 1 || sum(calls).Total() != 120 || calls[0].Session != "codex-thread" || calls[0].Model != "gpt-codex" {
 		t.Fatalf("legacy calls=%+v", calls)
 	}
-	if r.Stats().Misses != 0 || r.MemoryStats().LegacyImports != 1 || r.MemoryStats().ResidentParsers != 0 {
-		t.Fatal("legacy index was reparsed or pinned in memory")
+	if misses, memory := r.Stats().Misses, r.MemoryStats(); misses != 0 || memory.LegacyImports != 1 || memory.ResidentParsers != 0 {
+		t.Fatalf("legacy index: misses=%d, imports=%d, resident parsers=%d, storage error=%q", misses, memory.LegacyImports, memory.ResidentParsers, memory.LastStorageError)
 	}
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, after) {
@@ -202,8 +208,8 @@ func TestLegacyIndexImportsOnceAndPreservesRollbackFile(t *testing.T) {
 	}
 	restarted := NewPersistentReader(path)
 	query(t, restarted, Roots{Codex: root})
-	if restarted.MemoryStats().LegacyImports != 0 || restarted.Stats().Misses != 0 {
-		t.Fatal("legacy index was imported again")
+	if misses, memory := restarted.Stats().Misses, restarted.MemoryStats(); misses != 0 || memory.LegacyImports != 0 {
+		t.Fatalf("restarted index: misses=%d, imports=%d, storage error=%q", misses, memory.LegacyImports, memory.LastStorageError)
 	}
 }
 
