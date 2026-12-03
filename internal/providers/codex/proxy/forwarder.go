@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/wsyangzy/Vane/internal/platform/transport"
+	"github.com/wsyangzy/Vane/internal/providers/chatbridge"
 	"github.com/wsyangzy/Vane/internal/providers/codex/proxy/pathpolicy"
 	"github.com/wsyangzy/Vane/internal/providers/codex/proxy/subscription"
 	"github.com/wsyangzy/Vane/internal/routing"
@@ -213,6 +214,13 @@ func (f *Forwarder) Forward(r *http.Request, body []byte, endpoint *CodexEndpoin
 	if err := subscription.AuthorizeOutbound(r, req, endpoint.AuthMode, endpoint.CredentialGroupID); err != nil {
 		return nil, err
 	}
+	var bridge *chatbridge.Bridge
+	if enabled, _ := r.Context().Value(codexChatCompletionsKey{}).(bool); enabled && endpoint.AuthMode != subscription.ClientPassthrough {
+		bridge, err = chatbridge.Prepare(req, body, subscription.Path(r))
+		if err != nil {
+			return nil, err
+		}
+	}
 	if recovery := responseRecoveryStateFromContext(req.Context()); recovery != nil {
 		recovery.historyScope = completedReasoningScope(req, r, endpoint, body)
 		if recovery.historyScope != "" {
@@ -238,6 +246,9 @@ func (f *Forwarder) Forward(r *http.Request, body []byte, endpoint *CodexEndpoin
 		return nil, err
 	}
 	resp, err := f.doWithResponseRecovery(client, req, r)
+	if err == nil {
+		err = bridge.Adapt(resp)
+	}
 	if err != nil {
 		leaseFromContext(r.Context()).Finish(0, nil, nil, false)
 		if r.Context().Err() == nil {

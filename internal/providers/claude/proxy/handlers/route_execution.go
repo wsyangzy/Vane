@@ -103,9 +103,12 @@ func claudeRouteFailure(err error) routing.Failure {
 	if subscription.IsLocalError(err) {
 		return routing.Failure{Scope: routing.ScopeCandidate, Reason: err.Error()}
 	}
+	if err != nil && strings.HasPrefix(err.Error(), "chat completions bridge:") {
+		return routing.Failure{Scope: routing.ScopeCandidate, Reason: "protocol_incompatible"}
+	}
 	var response *EndpointError
 	if err != nil && strings.Contains(err.Error(), "timeout awaiting response headers") {
-		return routing.Failure{Scope: routing.ScopeRequest, Reason: "response_header_timeout", Terminal: true}
+		return routing.Failure{Scope: routing.ScopeEndpoint, Reason: "response_header_timeout"}
 	}
 	if !errors.As(err, &response) {
 		return routing.Failure{Scope: routing.ScopeEndpoint, Reason: "network_error"}

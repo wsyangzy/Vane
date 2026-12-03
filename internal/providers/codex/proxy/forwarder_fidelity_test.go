@@ -1,12 +1,49 @@
 package codexproxy
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
+
+type anyRouterTransport func(*http.Request) (*http.Response, error)
+
+func (send anyRouterTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return send(req)
+}
+
+func TestCodexForwarderReturnsResponsesSSEForConfiguredChatCompletions(t *testing.T) {
+	f := NewForwarder(time.Second, newTestLogger())
+	f.client.Transport = anyRouterTransport(func(r *http.Request) (*http.Response, error) {
+		raw, _ := io.ReadAll(r.Body)
+		if r.URL.String() != "https://chat.example/v1/chat/completions" ||
+			r.Header.Get("Authorization") != "Bearer selected-key" ||
+			string(raw) != `{"messages":[{"content":"hello","role":"user"}],"model":"custom-chat-model","stream":false}` {
+			t.Errorf("unexpected wire request: %s %s", r.URL, raw)
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(
+			`{"id":"chatcmpl-1","choices":[{"message":{"content":"你好"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":3}}`))}, nil
+	})
+	req := httptest.NewRequest("POST", "/v1/responses", nil)
+	req = req.WithContext(context.WithValue(req.Context(), codexChatCompletionsKey{}, true))
+	resp, err := f.Forward(req, []byte(`{"model":"custom-chat-model","stream":true,"input":"hello"}`),
+		&CodexEndpoint{BaseURL: "https://chat.example/v1", APIKey: "selected-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	response := string(raw)
+	if resp.Header.Get("Content-Type") != "text/event-stream" ||
+		!strings.Contains(response, "event: response.output_text.delta") ||
+		!strings.Contains(response, "event: response.completed") || !strings.Contains(response, "你好") {
+		t.Fatalf("incorrect Responses stream: %s", response)
+	}
+}
 
 func TestCodexForwarderPreservesWireRequestWithoutCredentialLeakOrRedirectReplay(t *testing.T) {
 	const body = `{ "model":"unchanged", "stream":false, "input":[], "tools":[], "reasoning":{"effort":"high"}, "max_output_tokens":17 }`

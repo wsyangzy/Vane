@@ -47,12 +47,13 @@ type RoutingProfile struct {
 }
 
 type RoutingMember struct {
-	ProfileID int64 `json:"profile_id"`
-	ChannelID int64 `json:"channel_id"`
-	GroupID   int64 `json:"group_id"`
-	Position  int   `json:"position"`
-	Weight    int   `json:"weight"`
-	Enabled   bool  `json:"enabled"`
+	ProfileID                int64 `json:"profile_id"`
+	ChannelID                int64 `json:"channel_id"`
+	GroupID                  int64 `json:"group_id"`
+	Position                 int   `json:"position"`
+	Weight                   int   `json:"weight"`
+	Enabled                  bool  `json:"enabled"`
+	ChatCompletionsNonStream bool  `json:"chat_completions_non_stream,omitempty"`
 	// Retained for stored-data compatibility; member orchestration no longer
 	// overrides models. Only explicit rule targets may specify one.
 	UpstreamModel string `json:"upstream_model"`
@@ -115,24 +116,25 @@ type QuotaView struct {
 	Learns  bool            `json:"learns"`
 }
 type DispatchCandidate struct {
-	Balance        *ManualBalance `json:"balance,omitempty"`
-	AccountIDHash  string         `json:"account_id_hash,omitempty"`
-	Provider       string         `json:"provider"`
-	ProfileID      int64          `json:"profile_id"`
-	ChannelID      int64          `json:"channel_id"`
-	GroupID        int64          `json:"group_id"`
-	EndpointID     string         `json:"endpoint_id"`
-	Model          string         `json:"model"`
-	UpstreamModel  string         `json:"upstream_model"`
-	CredentialMode string         `json:"credential_mode"`
-	Protocol       string         `json:"protocol"`
-	StateVersion   uint64         `json:"state_version"`
-	Enabled        bool           `json:"enabled"`
-	Position       int            `json:"position"`
-	Weight         int            `json:"weight"`
-	Health         HealthState    `json:"health"`
-	Quota          QuotaView      `json:"quota"`
-	Load           LoadView       `json:"load"`
+	ChatCompletionsNonStream bool           `json:"-"`
+	Balance                  *ManualBalance `json:"balance,omitempty"`
+	AccountIDHash            string         `json:"account_id_hash,omitempty"`
+	Provider                 string         `json:"provider"`
+	ProfileID                int64          `json:"profile_id"`
+	ChannelID                int64          `json:"channel_id"`
+	GroupID                  int64          `json:"group_id"`
+	EndpointID               string         `json:"endpoint_id"`
+	Model                    string         `json:"model"`
+	UpstreamModel            string         `json:"upstream_model"`
+	CredentialMode           string         `json:"credential_mode"`
+	Protocol                 string         `json:"protocol"`
+	StateVersion             uint64         `json:"state_version"`
+	Enabled                  bool           `json:"enabled"`
+	Position                 int            `json:"position"`
+	Weight                   int            `json:"weight"`
+	Health                   HealthState    `json:"health"`
+	Quota                    QuotaView      `json:"quota"`
+	Load                     LoadView       `json:"load"`
 }
 
 func (c DispatchCandidate) Identity() Candidate {
@@ -144,7 +146,7 @@ func (c DispatchCandidate) Identity() Candidate {
 	if c.AccountIDHash != "" {
 		credential = "account:" + c.AccountIDHash
 	}
-	return Candidate{Provider: c.Provider, Protocol: c.Protocol, Channel: fmt.Sprint(c.ChannelID), Credential: credential, Endpoint: c.EndpointID, Model: model, StateVersion: c.StateVersion}
+	return Candidate{Provider: c.Provider, Protocol: c.Protocol, Channel: fmt.Sprint(c.ChannelID), Credential: credential, Endpoint: c.EndpointID, Model: model, StateVersion: c.StateVersion, ChatCompletionsNonStream: c.ChatCompletionsNonStream}
 }
 
 func DefaultProfile(provider string) RoutingProfile {

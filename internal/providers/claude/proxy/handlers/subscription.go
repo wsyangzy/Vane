@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/wsyangzy/Vane/internal/platform/bodyrewrite"
+	"github.com/wsyangzy/Vane/internal/providers/chatbridge"
 	"github.com/wsyangzy/Vane/internal/providers/claude/proxy/endpoint"
 	"github.com/wsyangzy/Vane/internal/providers/claude/proxy/subscription"
 	"github.com/wsyangzy/Vane/internal/routing"
@@ -180,7 +181,21 @@ func (f *Forwarder) sendClaude(ctx context.Context, src, dst *http.Request, ep *
 			return nil, err
 		}
 	}
-	if reservation := profileAttempt(ctx); reservation != nil {
+	reservation := profileAttempt(ctx)
+	var bridge *chatbridge.Bridge
+	if reservation != nil && reservation.Candidate().ChatCompletionsNonStream && ep.Config.AuthMode != subscription.ClientPassthrough {
+		var err error
+		bridge, err = chatbridge.Prepare(dst, body, src.URL.Path)
+		if err != nil {
+			if plan := routing.ProfileRequestFromContext(ctx); plan != nil {
+				plan.Skip(reservation.Candidate(), "protocol_incompatible")
+			}
+			lease.Finish(0, nil, nil, false)
+			finishProfileAttempt(ctx, err)
+			return nil, err
+		}
+	}
+	if reservation != nil {
 		if !f.profileCandidateCurrent(reservation.Candidate(), ep) {
 			lease.Finish(0, nil, nil, false)
 			plan := routing.ProfileRequestFromContext(ctx)
@@ -198,6 +213,9 @@ func (f *Forwarder) sendClaude(ctx context.Context, src, dst *http.Request, ep *
 		}
 	}
 	resp, err := client.Do(dst)
+	if err == nil {
+		err = bridge.Adapt(resp)
+	}
 	if err != nil {
 		finishProfileAttempt(ctx, err)
 		lease.Finish(0, nil, nil, false)

@@ -11,13 +11,14 @@ import (
 // Candidate identifies an execution choice, not just its network endpoint.
 // Credential is an internal config identity; it must never contain a secret.
 type Candidate struct {
-	Provider     string `json:"provider"`
-	Protocol     string `json:"protocol"`
-	Channel      string `json:"channel"`
-	Credential   string `json:"credential"`
-	Endpoint     string `json:"endpoint"`
-	Model        string `json:"model"`
-	StateVersion uint64 `json:"state_version,omitempty"`
+	Provider                 string `json:"provider"`
+	Protocol                 string `json:"protocol"`
+	Channel                  string `json:"channel"`
+	Credential               string `json:"credential"`
+	Endpoint                 string `json:"endpoint"`
+	Model                    string `json:"model"`
+	StateVersion             uint64 `json:"state_version,omitempty"`
+	ChatCompletionsNonStream bool   `json:"chat_completions_non_stream,omitempty"`
 }
 
 type FailureScope string

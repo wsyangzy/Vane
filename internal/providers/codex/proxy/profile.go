@@ -112,6 +112,7 @@ func codexProfileLearningBody(body []byte) []byte {
 }
 
 type codexProfileBeforeSendKey struct{}
+type codexChatCompletionsKey struct{}
 
 func beginCodexProfileSend(ctx context.Context) error {
 	if begin, ok := ctx.Value(codexProfileBeforeSendKey{}).(func() error); ok {
@@ -437,6 +438,9 @@ func (h *Handler) serveProfileRouted(w http.ResponseWriter, r *http.Request, bod
 				return nil
 			}
 			sendRequest = sendRequest.WithContext(context.WithValue(sendRequest.Context(), codexProfileBeforeSendKey{}, beforeSend))
+			if attempt.Candidate().ChatCompletionsNonStream {
+				sendRequest = sendRequest.WithContext(context.WithValue(sendRequest.Context(), codexChatCompletionsKey{}, true))
+			}
 			var rejectedResponse *http.Response
 			recovery.onRejected = func(resp *http.Response, raw []byte) {
 				attempt.SetUsage(codexAttemptUsage(h.tokenParser.ParseNonStreaming(raw), true, extractServiceTier(body)))

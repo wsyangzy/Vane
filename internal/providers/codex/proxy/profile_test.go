@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -763,7 +764,7 @@ func TestCodexLocalFailureCooldownRecordsOnlyFirstIdenticalRequest(t *testing.T)
 }
 
 func TestCodexUnsentHealthCooldownStopsIdenticalRetriesUntilRecovery(t *testing.T) {
-	const body = `{"model":"test","input":"hello"}`
+	expectedBody := ""
 	tracker, err := tracking.NewUsageTracker(&tracking.Config{Enabled: true, DatabasePath: filepath.Join(t.TempDir(), "usage.db"), BufferSize: 50, BatchSize: 5, FlushInterval: time.Hour, CleanupInterval: time.Hour, MaxRetry: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -772,7 +773,7 @@ func TestCodexUnsentHealthCooldownStopsIdenticalRetriesUntilRecovery(t *testing.
 	sends := 0
 	h, runtime, _ := newProfileCodexFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		sends++
-		if raw, err := io.ReadAll(r.Body); err != nil || string(raw) != body {
+		if raw, err := io.ReadAll(r.Body); err != nil || string(raw) != expectedBody {
 			t.Errorf("recovered request changed its body: %s %v", raw, err)
 		}
 		io.WriteString(w, `{"status":"completed","output":[]}`)
@@ -794,13 +795,17 @@ func TestCodexUnsentHealthCooldownStopsIdenticalRetriesUntilRecovery(t *testing.
 		}
 		return c
 	}})
-	call := func() *httptest.ResponseRecorder {
+	call := func(input string) *httptest.ResponseRecorder {
+		body := `{"model":"test","input":"` + input + `"}`
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(body)))
+		req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(body))
+		req.Header.Set("X-Session-Id", "cooldown-session")
+		expectedBody = body
+		h.ServeHTTP(rec, req)
 		return rec
 	}
 	for i := 0; i < 3; i++ {
-		if rec := call(); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" || !strings.Contains(rec.Body.String(), "route_unavailable") {
+		if rec := call("changed prompt " + strconv.Itoa(i)); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" || !strings.Contains(rec.Body.String(), "route_unavailable") {
 			t.Fatalf("cooldown response: %d %s", rec.Code, rec.Body.String())
 		}
 	}
@@ -811,7 +816,7 @@ func TestCodexUnsentHealthCooldownStopsIdenticalRetriesUntilRecovery(t *testing.
 	if err := pool.RequestRetry(1, 11, "1", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if rec := call(); rec.Code != 200 || sends != 1 {
+	if rec := call("recovered prompt"); rec.Code != 200 || sends != 1 {
 		t.Fatalf("recovery stayed blocked: %d %s", rec.Code, rec.Body.String())
 	}
 }

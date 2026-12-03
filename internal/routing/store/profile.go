@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS routing_profile_members (
  profile_id INTEGER NOT NULL REFERENCES routing_profiles(id) ON DELETE CASCADE,
  position INTEGER NOT NULL, channel_id INTEGER NOT NULL, group_id INTEGER NOT NULL DEFAULT 0,
  weight INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, upstream_model TEXT NOT NULL DEFAULT '',
+ chat_completions_non_stream INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(profile_id,position), UNIQUE(profile_id,channel_id,group_id));
 CREATE TABLE IF NOT EXISTS routing_profile_rules (
  id INTEGER NOT NULL, profile_id INTEGER NOT NULL REFERENCES routing_profiles(id) ON DELETE CASCADE,
@@ -87,6 +88,9 @@ CREATE TABLE IF NOT EXISTS routing_profile_migrations (
  provider TEXT PRIMARY KEY, state TEXT NOT NULL, started_at TEXT NOT NULL,
  completed_at TEXT, details TEXT NOT NULL DEFAULT '');`)
 	if err != nil {
+		return err
+	}
+	if err = migrateProfileMemberChatBridge(ctx, tx); err != nil {
 		return err
 	}
 	if err = removeIntentRouting(ctx, tx); err != nil {
@@ -176,13 +180,13 @@ func scanProfile(row profileScanner) (*routing.RoutingProfile, error) {
 }
 
 func loadProfileChildren(ctx context.Context, tx *sql.Tx, p *routing.RoutingProfile) error {
-	rows, err := tx.QueryContext(ctx, `SELECT profile_id,channel_id,group_id,position,weight,enabled,upstream_model FROM routing_profile_members WHERE profile_id=? ORDER BY position`, p.ID)
+	rows, err := tx.QueryContext(ctx, `SELECT profile_id,channel_id,group_id,position,weight,enabled,upstream_model,chat_completions_non_stream FROM routing_profile_members WHERE profile_id=? ORDER BY position`, p.ID)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var m routing.RoutingMember
-		if err = rows.Scan(&m.ProfileID, &m.ChannelID, &m.GroupID, &m.Position, &m.Weight, &m.Enabled, &m.UpstreamModel); err != nil {
+		if err = rows.Scan(&m.ProfileID, &m.ChannelID, &m.GroupID, &m.Position, &m.Weight, &m.Enabled, &m.UpstreamModel, &m.ChatCompletionsNonStream); err != nil {
 			rows.Close()
 			return err
 		}
@@ -333,7 +337,7 @@ func writeProfileChildren(ctx context.Context, tx *sql.Tx, p *routing.RoutingPro
 	for i := range p.Members {
 		m := &p.Members[i]
 		m.ProfileID = p.ID
-		if _, err = tx.ExecContext(ctx, `INSERT INTO routing_profile_members(profile_id,position,channel_id,group_id,weight,enabled,upstream_model) VALUES(?,?,?,?,?,?,?)`, p.ID, m.Position, m.ChannelID, m.GroupID, m.Weight, m.Enabled, m.UpstreamModel); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO routing_profile_members(profile_id,position,channel_id,group_id,weight,enabled,upstream_model,chat_completions_non_stream) VALUES(?,?,?,?,?,?,?,?)`, p.ID, m.Position, m.ChannelID, m.GroupID, m.Weight, m.Enabled, m.UpstreamModel, m.ChatCompletionsNonStream); err != nil {
 			return err
 		}
 	}

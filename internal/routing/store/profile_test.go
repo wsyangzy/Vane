@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -266,7 +267,13 @@ func TestProfileRoundTripFallbackAndProviderIsolation(t *testing.T) {
 	p := testRoutingProfile("claude", "main")
 	yes, no := true, false
 	p.IsDefault = true
-	p.Rules = []routing.RoutingRule{{ID: 11, Enabled: true, Kind: "model", Name: "model-rule", MatchModel: "claude-*", Priority: 2, Targets: []routing.RouteTarget{{ChannelID: 2, GroupID: 4}}, FallbackToDefault: &yes}, {ID: 12, Enabled: true, Kind: "non_stream", Name: "nonstream", Priority: 3, RequireStream: &no, Targets: []routing.RouteTarget{{ChannelID: 1}}, FallbackToDefault: &no}}
+	p.Members = []routing.RoutingMember{{ChannelID: 2, GroupID: 4, Enabled: true, ChatCompletionsNonStream: true}}
+	p.Rules = []routing.RoutingRule{
+		{ID: 11, Enabled: true, Kind: "model", Name: "model-rule", MatchModel: "claude-*", Priority: 2,
+			Targets: []routing.RouteTarget{{ChannelID: 2, GroupID: 4}}, FallbackToDefault: &yes},
+		{ID: 12, Enabled: false, Kind: "non_stream", Name: "nonstream", Priority: 3, RequireStream: &no,
+			Targets: []routing.RouteTarget{{ChannelID: 1}}, FallbackToDefault: &no},
+	}
 	if err := s.Save(ctx, &p); err != nil {
 		t.Fatal(err)
 	}
@@ -312,6 +319,61 @@ func TestProfileRoundTripFallbackAndProviderIsolation(t *testing.T) {
 	got, err = s.Get(ctx, "claude", p.ID)
 	if err != nil || len(got.Rules) != 0 || len(got.Members) != 0 {
 		t.Fatalf("children not removed: %+v %v", got, err)
+	}
+}
+
+func TestLegacyRuleChatBridgeMovesToProfileChannelAndIsAppliedOnce(t *testing.T) {
+	s, db := newProfileTestStore(t)
+	ctx := context.Background()
+	referenced := testRoutingProfile("codex", "referenced")
+	referenced.Members = []routing.RoutingMember{{ChannelID: 20, GroupID: 22, Enabled: true}}
+	if err := s.Save(ctx, &referenced); err != nil {
+		t.Fatal(err)
+	}
+	p := testRoutingProfile("codex", "legacy")
+	p.IsDefault = true
+	p.Members = []routing.RoutingMember{{ChannelID: 10, GroupID: 21, Enabled: true}}
+	p.Rules = []routing.RoutingRule{
+		{ID: 1, Enabled: true, Kind: "model", MatchModel: "direct", Targets: []routing.RouteTarget{{ChannelID: 10, GroupID: 21}}},
+		{ID: 2, Enabled: true, Kind: "model", MatchModel: "referenced", Targets: []routing.RouteTarget{{ProfileID: referenced.ID}}},
+	}
+	if err := s.Save(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`ALTER TABLE routing_profile_members DROP COLUMN chat_completions_non_stream`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE routing_profile_rules SET targets_json=? WHERE profile_id=? AND id=1`, `[{"channel_id":10,"group_id":21,"chat_completions_non_stream":true}]`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE routing_profile_rules SET targets_json=? WHERE profile_id=? AND id=2`, `[{"profile_id":`+fmt.Sprint(referenced.ID)+`,"chat_completions_non_stream":true}]`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnsureSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(ctx, "codex", p.ID)
+	if err != nil || len(got.Members) != 1 || !got.Members[0].ChatCompletionsNonStream {
+		t.Fatalf("legacy setting was not migrated: profile=%+v err=%v", got, err)
+	}
+	referencedAfterMigration, err := s.Get(ctx, "codex", referenced.ID)
+	if err != nil || len(referencedAfterMigration.Members) != 1 || !referencedAfterMigration.Members[0].ChatCompletionsNonStream {
+		t.Fatalf("referenced profile setting was not migrated: %+v %v", referencedAfterMigration, err)
+	}
+	var legacyTargets int
+	if err = db.QueryRow(`SELECT COUNT(*) FROM routing_profile_rules WHERE profile_id=? AND targets_json LIKE '%chat_completions_non_stream%'`, p.ID).Scan(&legacyTargets); err != nil || legacyTargets != 0 {
+		t.Fatalf("legacy rule fields were not removed: count=%d err=%v", legacyTargets, err)
+	}
+	got.Members[0].ChatCompletionsNonStream = false
+	if err = s.Save(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.EnsureSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Get(ctx, "codex", p.ID)
+	if err != nil || got.Members[0].ChatCompletionsNonStream {
+		t.Fatalf("legacy setting was reapplied after being disabled: %+v %v", got, err)
 	}
 }
 

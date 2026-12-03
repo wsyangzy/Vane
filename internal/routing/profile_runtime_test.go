@@ -22,6 +22,75 @@ func runtimeTestTurn(id string) TurnInput {
 	return TurnInput{ConversationID: "conversation", TurnID: id, NewTurn: true}
 }
 
+func TestProfileChatCompletionsFollowsConfiguredChannelAcrossRoutes(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		t.Run(provider, func(t *testing.T) {
+			cfg := runtimeTestConfig()
+			p := &cfg.Profiles[0]
+			cfg.Provider, p.Provider = provider, provider
+			protocol := "responses"
+			if provider == "claude" {
+				protocol = "messages"
+			}
+			for i := range cfg.Candidates {
+				cfg.Candidates[i].Provider, cfg.Candidates[i].Protocol = provider, protocol
+			}
+			p.Members = append(p.Members, RoutingMember{ChannelID: 2, GroupID: 3, Enabled: true, Weight: 1})
+			p.Members[0].ChatCompletionsNonStream = true
+			p.Rules = []RoutingRule{{
+				ID: 10, Kind: "model", Enabled: true, MatchModel: "test", Mode: ModePrefer,
+				Targets: []RouteTarget{{ChannelID: 1, GroupID: 1}},
+			}}
+			ctx := context.Background()
+			runtime := NewProfileRuntime(cfg)
+			plan := runtime.Plan(ctx, p.ID, "test", true, TurnInput{}, false)
+			if len(plan.Stages) != 2 || len(plan.Stages[0].EligibleCandidates) != 1 {
+				t.Fatalf("unexpected stages: %+v", plan.Stages)
+			}
+			converted := plan.Stages[0].EligibleCandidates[0]
+			if !converted.ChatCompletionsNonStream {
+				t.Fatalf("configured channel did not convert the routed candidate: %+v", converted)
+			}
+			var sameChannel, native DispatchCandidate
+			for _, candidate := range plan.Stages[1].EligibleCandidates {
+				if candidate.GroupID == 2 {
+					sameChannel = candidate
+				}
+				if candidate.ChannelID == 2 {
+					native = candidate
+				}
+			}
+			if !sameChannel.ChatCompletionsNonStream || native.EndpointID == "" || native.ChatCompletionsNonStream {
+				t.Fatalf("channel mode did not apply to all its groups independently: same-channel=%+v other-channel=%+v", sameChannel, native)
+			}
+			attempt, err := runtime.Reserve(ctx, &plan, converted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := attempt.Begin(ctx); err != nil {
+				t.Fatal(err)
+			}
+			attempt.Finish(0, false, Failure{Scope: ScopeCandidate, Reason: "invalid_protocol"})
+			fallback, err := runtime.Reserve(ctx, &plan, native)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fallback.Candidate().ChatCompletionsNonStream {
+				t.Fatal("fallback member should keep its native channel mode")
+			}
+			fallback.Finish(0, false, Failure{})
+
+			p.Rules[0].Enabled = false
+			p.Revision++
+			runtime.Replace(cfg)
+			disabled := runtime.Plan(ctx, p.ID, "test", true, TurnInput{}, false)
+			if disabled.Decision.Kind != "default" || len(disabled.EligibleCandidates) == 0 || !disabled.EligibleCandidates[0].ChatCompletionsNonStream {
+				t.Fatalf("disabled rule still matched: %+v", disabled)
+			}
+		})
+	}
+}
+
 func TestRuleTraceCapturesDefaultSourceWithoutSendingOrChangingSelection(t *testing.T) {
 	for _, provider := range []string{"claude", "codex"} {
 		for _, mapped := range []string{"", "mapped-model"} {

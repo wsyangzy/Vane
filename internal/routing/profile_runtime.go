@@ -322,7 +322,7 @@ func expandProfileTargets(config RuntimeConfig, source RoutingProfile, targets [
 	if prepare == nil {
 		prepare = CopyCandidateForModel
 	}
-	appendMember := func(member RoutingMember, override string) {
+	appendMember := func(member RoutingMember, target RouteTarget, settings []RoutingMember) {
 		if !member.Enabled {
 			return
 		}
@@ -330,7 +330,8 @@ func expandProfileTargets(config RuntimeConfig, source RoutingProfile, targets [
 			if resource.Provider != source.Provider || resource.ChannelID != member.ChannelID || member.GroupID != 0 && member.GroupID != resource.GroupID {
 				continue
 			}
-			candidate := prepare(resource, model, override)
+			candidate := prepare(resource, model, target.UpstreamModel)
+			candidate.ChatCompletionsNonStream = channelUsesChatCompletionsNonStream(settings, candidate.ChannelID) && (candidate.Protocol == "messages" || candidate.Protocol == "responses")
 			candidate.ProfileID = source.ID
 			candidate.Position = len(result)
 			candidate.Weight = max(member.Weight, 1)
@@ -342,16 +343,25 @@ func expandProfileTargets(config RuntimeConfig, source RoutingProfile, targets [
 			for _, p := range config.Profiles {
 				if p.ID == target.ProfileID && p.Provider == source.Provider && p.Enabled {
 					for _, member := range p.Members {
-						appendMember(member, target.UpstreamModel)
+						appendMember(member, target, p.Members)
 					}
 					break
 				}
 			}
 		} else if target.ChannelID > 0 {
-			appendMember(RoutingMember{ChannelID: target.ChannelID, GroupID: target.GroupID, Weight: 1, Enabled: true}, target.UpstreamModel)
+			appendMember(RoutingMember{ChannelID: target.ChannelID, GroupID: target.GroupID, Weight: 1, Enabled: true}, target, source.Members)
 		}
 	}
 	return result
+}
+
+func channelUsesChatCompletionsNonStream(members []RoutingMember, channelID int64) bool {
+	for _, member := range members {
+		if member.ChannelID == channelID && member.ChatCompletionsNonStream {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *ProfileRuntime) ExpandTargets(p RoutingProfile, targets []RouteTarget, model string) []DispatchCandidate {
@@ -582,7 +592,9 @@ func (r *ProfileRuntime) populateDispatchPlan(ctx context.Context, config Runtim
 		for _, c := range cs {
 			id := c.Identity()
 			reason := ""
-			if rejected := plan.state.stateRejected[id]; rejected != "" {
+			if c.ChatCompletionsNonStream && c.CredentialMode == "client_passthrough" {
+				reason = "protocol_incompatible"
+			} else if rejected := plan.state.stateRejected[id]; rejected != "" {
 				reason = rejected
 				compatibility[id] = "incompatible"
 			} else if seen[id] {
