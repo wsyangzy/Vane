@@ -51,3 +51,38 @@ func (ut *UsageTracker) CredentialGroupDailyCost(
 	}
 	return usedUSD, resetAt, nil
 }
+
+// CredentialGroupDailyCostAt returns the group's settled and hot-pool cost
+// from the configured local day's start through the supplied timestamp.
+func (ut *UsageTracker) CredentialGroupDailyCostAt(
+	ctx context.Context,
+	provider string,
+	channel string,
+	groupName string,
+	at time.Time,
+) (float64, error) {
+	if ut == nil {
+		return 0, fmt.Errorf("usage tracker is not initialized")
+	}
+	provider = strings.TrimSpace(provider)
+	channel = strings.TrimSpace(channel)
+	groupName = strings.TrimSpace(groupName)
+	if provider == "" || channel == "" || groupName == "" || at.IsZero() {
+		return 0, fmt.Errorf("provider, channel, group and timestamp are required")
+	}
+
+	location := ut.now().Location()
+	at = at.In(location)
+	dayStart := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, location)
+	totals, err := ut.QueryUsageStatsTotalsWithHotPool(ctx, &QueryOptions{
+		StartDate: &dayStart,
+		EndDate:   &at,
+		Provider:  provider,
+		Channel:   channel,
+		GroupName: groupName,
+	})
+	if err != nil {
+		return 0, err
+	}
+	return totals.TotalCostUSD, nil
+}

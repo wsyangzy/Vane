@@ -7,12 +7,13 @@ const parseSnapshot = (value) => {
   }
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 };
-const identity = (candidate) => JSON.stringify([candidate.provider, candidate.channel, candidate.credential, candidate.endpoint, candidate.model, candidate.protocol, candidate.state_version ?? candidate.stateVersion]);
+const usesChatBridge = (value) => Boolean(value.chat_completions_non_stream ?? value.chatCompletionsNonStream);
+const identity = (candidate) => JSON.stringify([candidate.provider, candidate.channel, candidate.credential, candidate.endpoint, candidate.model, candidate.protocol, candidate.state_version ?? candidate.stateVersion, usesChatBridge(candidate)]);
 const matchesTarget = (target, attempt) => {
   const channelId = String(target.channel_id ?? target.channelId ?? '');
   const groupId = String(target.group_id ?? target.groupId ?? '0');
   const model = target.upstream_model || target.upstreamModel || '';
-  return attempt.channelId === channelId && (groupId === '0' || attempt.groupId === groupId) && (!model || attempt.model === model);
+  return attempt.channelId === channelId && (groupId === '0' || attempt.groupId === groupId) && (!model || attempt.model === model) && usesChatBridge(target) === usesChatBridge(attempt);
 };
 
 export const dispatchDecisionLabel = (kind) => ({ default: '默认编排', model: '模型路由', mapping: '模型映射', non_stream: '非流改道', composite: '条件路由', explicit: '指定资源' }[kind] || '方案调度');
@@ -69,6 +70,7 @@ export function readRequestDispatchTrace(request, resources = []) {
       endpoint: captured?.endpoint || endpointName || (endpointId ? `端点 #${endpointId}` : '端点未记录'),
       model: candidate.model || request.model || '',
       protocol: candidate.protocol || '',
+      chatCompletionsNonStream: usesChatBridge(candidate),
     };
   };
   const attempts = [];
@@ -117,6 +119,26 @@ export function readRequestDispatchTrace(request, resources = []) {
         if (event.blockage) attempt.blockage = mapBlockage(event.blockage);
       }
     }
+  }
+  // Older traces did not persist local Chat Completions bridge failures as
+  // candidate skips. Recover those pre-send failures from the saved endpoint
+  // chain so request details can explain zero-send requests and later fallback.
+  for (const hop of history) {
+    if (!hop.local || !/^chat completions bridge:/i.test(hop.error)) continue;
+    const existing = skipped.find(item => item.reason === 'protocol_incompatible'
+      && item.channel === hop.channel && item.endpoint === hop.endpoint);
+    if (existing) {
+      existing.localError ||= hop.error;
+      continue;
+    }
+    skipped.push({
+      channel: hop.channel,
+      credentialGroup: hop.credentialGroup,
+      endpoint: hop.endpoint,
+      model: request.model || '',
+      reason: 'protocol_incompatible',
+      localError: hop.error,
+    });
   }
   const rawCount = Number(snapshot.attempts);
   const targets = (snapshot.decision.targets || []).map(target => {
@@ -170,6 +192,7 @@ export function readRequestDispatchTrace(request, resources = []) {
     profileName: snapshot.profile_name || snapshot.profileName || `方案 #${profileId}`,
     requestedModel: snapshot.requested_model || snapshot.requestedModel || '',
     defaultSource,
+    dailyCostLimitReached: mapBlockage(snapshot.daily_cost_limit_reached || snapshot.dailyCostLimitReached),
     strategy: snapshot.strategy || '',
     affinityMode: snapshot.affinity_mode || snapshot.affinityMode || '',
     decision: snapshot.decision,
@@ -195,15 +218,21 @@ export function readRequestDispatchTrace(request, resources = []) {
 
 export const summarizeRequestRoute = (request = {}) => {
   const trace = request.dispatchTrace || readRequestDispatchTrace(request);
-  const sourceModel = request.originalModelName || request.original_model_name || trace?.requestedModel || '';
+  const sourceModel = trace?.requestedModel || request.originalModelName || request.original_model_name || '';
   const targetModel = request.modelRewriteTarget || request.model_rewrite_target || request.model || '';
+  const recordedRewriteSource = request.modelRewriteSource || request.model_rewrite_source || 'changed';
   // Call paths contain only sends. The saved default candidate is separate
   // configuration evidence and must not look like the first upstream call.
   const nodes = trace?.attempts?.length && !isCodexSearchRequest(request)
     ? trace.attempts
     : getRequestResourcePath({ ...request, dispatchTrace: trace });
   const modelRewrite = !trace && sourceModel && targetModel && sourceModel !== targetModel ? [sourceModel, targetModel] : [];
-  if (!nodes.length) return { paths: [], resources: [], models: modelRewrite, sourceModel, defaultSourceLabel: '', modelChanged: modelRewrite.length > 0, resourceChanged: false, ruleExecuted: false };
+  if (!nodes.length) return {
+    paths: [], resources: [], models: modelRewrite, sourceModel,
+    displayModel: modelRewrite.at(-1) || request.model,
+    rewriteSource: modelRewrite.length ? recordedRewriteSource : '',
+    defaultSourceLabel: '', modelChanged: modelRewrite.length > 0, resourceChanged: false, ruleExecuted: false,
+  };
   const paths = [];
   const resources = [];
   const models = [];
@@ -225,9 +254,12 @@ export const summarizeRequestRoute = (request = {}) => {
     : [source?.channel, source?.credentialGroup].filter(Boolean).join(' / ')
       || (!trace && snapshot?.kind ? snapshot.channel : '');
   const defaultSourceLabel = origin && resources[0] !== origin ? origin : '';
+  const modelChanged = models.length > 1 || !!sourceModel && models.some(model => model !== sourceModel);
   return {
     paths, resources, models: models.length ? models : modelRewrite, sourceModel, defaultSourceLabel,
-    modelChanged: models.length > 1 || !!sourceModel && models.some(model => model !== sourceModel),
+    displayModel: models.at(-1) || request.model,
+    rewriteSource: modelChanged ? (trace ? 'route' : recordedRewriteSource) : '',
+    modelChanged,
     resourceChanged: resources.length > 1,
     ruleExecuted: trace?.ruleExecuted ?? null,
   };

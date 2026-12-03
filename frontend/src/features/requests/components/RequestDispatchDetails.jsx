@@ -2,6 +2,7 @@ import { Activity, Check, ChevronDown, Fingerprint, FolderKey, ListOrdered, Rout
 import { affinityOptions, dispatchReason, strategyOptions } from '@/features/providers/shared/dispatch/dispatchState.js';
 import { formatDuration } from '@/services/http/api.js';
 import ModelTag from './ModelTag.jsx';
+import { blockageLabel, describeBlockageRecovery } from '../utils/blockage.js';
 import { describeFailureReason } from '../utils/failureSummary.js';
 import { describeRequestRoutePath, summarizeRequestRoute } from '../utils/dispatchTrace.js';
 import './requestDispatch.css';
@@ -96,6 +97,9 @@ export default function RequestDispatchDetails({ trace, expanded = false }) {
       {trace.waitMs > 0 && <span>等待 {formatDuration(trace.waitMs)}</span>}
       {trace.nextRecoveryAt && <span>预计恢复 {dateLabel(trace.nextRecoveryAt)}</span>}
     </div>
+    {expanded && trace.dailyCostLimitReached && <p className="request-dispatch-stop">
+      {[trace.dailyCostLimitReached.channelName, trace.dailyCostLimitReached.groupName].filter(Boolean).join(' / ')} {blockageLabel(trace.dailyCostLimitReached.reason)}，{describeBlockageRecovery(trace.dailyCostLimitReached).costs}
+    </p>}
     <RuleTargets trace={trace} />
     {expanded && <>
       <dl className="request-dispatch-summary"><div><dt>调度结果</dt><dd>{result}</dd></div><div><dt>上游尝试</dt><dd>{trace.attemptCount} 次</dd></div><div><dt>候选跳过</dt><dd>{trace.skipped.length} 条</dd></div><div><dt>等待恢复</dt><dd>{formatDuration(trace.waitMs)}</dd></div></dl>
@@ -121,6 +125,7 @@ export default function RequestDispatchDetails({ trace, expanded = false }) {
               routeSummary={route} routeSnapshot={{ profile_id: trace.profileId, decision: trace.decision }}
               routePath={describeRequestRoutePath(attemptRequest, route)} />
             <span className="request-dispatch-protocol"><span>协议</span><code>{({ responses: 'Responses', messages: 'Messages' })[attempt.protocol] || attempt.protocol || '未记录'}</code></span>
+            {attempt.chatCompletionsNonStream && <span className="request-dispatch-protocol"><span>上游请求</span><code>Chat Completions · 非流式</code></span>}
           </div>
         </div> : <><strong>{attempt.channel}</strong><span>{attempt.credentialGroup} / {attempt.endpoint}</span></>}
         {attempt.reason && <small>{eventReason(attempt.reason)}{attempt.scope && ` · 作用域：${scopeLabels[attempt.scope] || attempt.scope}`}</small>}
@@ -131,7 +136,7 @@ export default function RequestDispatchDetails({ trace, expanded = false }) {
     </li>; })}</ol>}
     {!trace.attempts.length && <p className="request-dispatch-empty">{trace.attemptCount ? '此记录未保存逐次候选事件。' : trace.finished || trace.stopReason ? '未向上游发送请求。' : '等待调度选择上游。'}</p>}
     {trace.stopReason && <p className="request-dispatch-stop">结束原因：{eventReason(trace.stopReason)}</p>}
-    {!!trace.skipped.length && <details open={expanded} className="request-dispatch-skipped"><summary>{trace.skipped.length} 条候选跳过记录</summary><ul>{trace.skipped.map((item, index) => <li key={index}><span>{item.channel} / {item.credentialGroup} / {item.endpoint}</span><small>{item.reason ? eventReason(item.reason) : '未发起上游调用'}</small></li>)}</ul></details>}
+    {!!trace.skipped.length && <details open={expanded} className="request-dispatch-skipped"><summary>{trace.skipped.length} 条候选跳过记录</summary><ul>{trace.skipped.map((item, index) => <li key={index}><span>{item.channel} / {item.credentialGroup} / {item.endpoint}</span><small>{item.reason ? eventReason(item.reason) : '未发起上游调用'}</small>{item.localError && <small className="block min-w-0 break-words text-slate-500 [overflow-wrap:anywhere]">本地诊断：{item.localError}</small>}</li>)}</ul></details>}
     {expanded && <DispatchDiagnostics trace={trace} />}
     <div className="request-dispatch-footnote">{expanded && <><p>记录范围：本次 {trace.provider === 'claude' ? 'Claude' : trace.provider === 'codex' ? 'Codex' : ''} 请求的调度过程。</p><p>开始：{dateLabel(trace.createdAt)} · 结束：{trace.finishedAt ? dateLabel(trace.finishedAt) : pending ? '进行中' : '未记录'}</p></>}<p>方案与决策取自请求当时的记录{expanded ? '；资源名称优先使用历史链路，其余按当前配置解析。' : '。'}</p></div>
   </section>;

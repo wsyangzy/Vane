@@ -12,6 +12,7 @@ test('model brands survive versions, namespaces, case and mini variants', () => 
     glm: ['glm-5.3', 'z-ai/GLM-4.7-Flash'],
     kimi: ['kimi-k3.1-pro', 'moonshotai/Kimi-K2.6', 'moonshot-v1-128k'],
     qwen: ['qwen3.8-max', 'Qwen/Qwen3-Coder-Plus'],
+    gemini: ['gemini-4-neon', 'google/Gemini-2.5-Pro'],
     claude: ['claude-sonnet-4-5', 'opus-4.7'],
     openai: ['gpt-6.1-sol', 'o3-mini', 'openai/codex-mini-latest']
   };
@@ -37,6 +38,11 @@ test('model tag keeps the full name and rewrite indicator on one line', () => {
   assert.match(source, /shrink-0/);
   assert.doesNotMatch(source, /truncate/);
   assert.doesNotMatch(source, /left-full/);
+});
+
+test('model tag does not mark resource changes as a model route', () => {
+  assert.match(source, /route\?\.kind === 'model_rule'/);
+  assert.doesNotMatch(source, /routeSummary\?\.resourceChanged\s*\?/);
 });
 
 test('gpt-5.6 codename variants get distinct colors', () => {

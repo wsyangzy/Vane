@@ -3,7 +3,7 @@
 // 2025-12-01 09:30:08
 // ============================================
 
-import { GitBranch, Image, Layers, Replace, Route, Split } from 'lucide-react';
+import { GitBranch, Image, Layers, Replace, Route, Sparkle, Split } from 'lucide-react';
 import { Tooltip } from '@/shared/ui/index.js';
 import { describeRouteSnapshot } from '@/features/providers/shared/routing/routeTargets.js';
 import { CodexLogo } from '@/features/providers/codex/components/CodexLogo.jsx';
@@ -48,14 +48,16 @@ const MODEL_ICONS = {
   deepseek: DeepSeekIcon,
   glm: GLMIcon,
   kimi: KimiIcon,
-  qwen: QwenIcon
+  qwen: QwenIcon,
+  gemini: Sparkle
 };
 
 const MODEL_BRAND_CLASSES = {
   deepseek: 'bg-blue-50 text-blue-700 border-blue-200',
   glm: 'bg-sky-50 text-sky-700 border-sky-200',
   kimi: 'bg-slate-50 text-slate-800 border-slate-200',
-  qwen: 'bg-violet-50 text-violet-700 border-violet-200'
+  qwen: 'bg-violet-50 text-violet-700 border-violet-200',
+  gemini: 'bg-green-100 text-green-900 border-green-200'
 };
 
 const createModelStyle = (classes, icon = 'generic') => ({
@@ -261,21 +263,18 @@ const getRewriteIndicator = (source) => {
  * @param {string} props.model - 模型名称
  */
 const ModelTag = ({
-  model,
+  model: requestModel,
   method = '',
   path = '',
   provider = 'claude',
   className = '',
   title,
-  rewriteSource = '',
-  originalModel = '',
-  rewriteTarget = '',
   routeSnapshot,
   routeSummary,
   routePath,
-  routeExecuted = null,
   compact = false
 }) => {
+  const model = routeSummary?.displayModel || requestModel;
   const modelStyle = getModelStyle(model);
   const brand = getModelBrand(model, provider);
   const fallback = !model || model === 'unknown' || model === '-' ? getRequestModelFallback({ method, path }) : null;
@@ -288,15 +287,9 @@ const ModelTag = ({
       ? (compact ? '-translate-y-[1.5px]' : '-translate-y-px')
       : '';
   const displayName = fallback?.label || ((!model || model === 'unknown') ? '-' : model);
-  const effectiveRewriteSource = rewriteSource || (routeSummary?.modelChanged ? 'changed' : '');
-  const rewriteIndicator = routePath === '' || routeSummary?.modelChanged === false ? null : getRewriteIndicator(effectiveRewriteSource);
-  const rewriteTitle = rewriteIndicator
-    ? `${originalModel || routeSummary?.sourceModel || '原模型未记录'} → ${rewriteTarget || displayName}`
-    : '';
   // Actual attempts take precedence over legacy rewrite metadata. Without a
   // trace, a recorded route rewrite can still identify a historical send.
-  const routeNotExecuted = routeSummary?.ruleExecuted === false || routeExecuted === false && rewriteSource !== 'route';
-  const route = routePath === '' || routeNotExecuted ? null : describeRouteSnapshot(routeSnapshot);
+  const route = routePath === '' || routeSummary?.ruleExecuted === false ? null : describeRouteSnapshot(routeSnapshot);
   const routeIndicator = route?.kind === 'model_rule'
     ? { label: '模型路由', Icon: Route, classes: 'text-sky-600' }
     : route?.kind === 'non_stream'
@@ -308,9 +301,16 @@ const ModelTag = ({
           : route?.kind === 'pool' ? { label: '账号池', Icon: Layers, classes: 'text-slate-500' }
             : route?.kind === 'model_capability' ? { label: '模型能力改道', Icon: Route, classes: 'text-sky-600' }
               : route?.kind === 'subscription' ? { label: '订阅路由', Icon: Route, classes: 'text-sky-600' }
-                : route?.kind === 'explicit' ? { label: '指定资源', Icon: Route, classes: 'text-sky-600' }
-                  : routeSummary?.resourceChanged ? { label: '渠道切换', Icon: Route, classes: 'text-sky-600' } : null;
+                : route?.kind === 'explicit' ? { label: '指定资源', Icon: Route, classes: 'text-sky-600' } : null;
   const RouteIcon = routeIndicator?.Icon;
+  const rewriteSource = routeSummary?.rewriteSource;
+  const rewriteIndicator = routePath === '' || route?.kind === 'mapping' || (rewriteSource === 'route' && routeIndicator)
+    ? null : getRewriteIndicator(rewriteSource);
+  const isRouteRewrite = rewriteSource === 'route';
+  const RewriteIcon = isRouteRewrite ? Route : Replace;
+  const rewriteTitle = rewriteIndicator
+    ? `${routeSummary.sourceModel || '原模型未记录'} → ${displayName}`
+    : '';
   const tag = (
     <span
       data-model-brand={brand}
@@ -319,9 +319,9 @@ const ModelTag = ({
     >
       <BrandIcon className={brand === 'claude' ? CLAUDE_ICON_CLASS : BRAND_ICON_CLASS} />
       <span className={`model-tag-name block leading-4 ${nameAlignment} ${compact ? 'min-w-0 overflow-hidden text-ellipsis' : ''}`}>{displayName}</span>
-      {rewriteIndicator && !(effectiveRewriteSource === 'route' && routeIndicator) && route?.kind !== 'mapping' && (
-        <Replace
-          className={`h-3 w-3 shrink-0 -scale-x-100 stroke-[2.4] ${rewriteIndicator.classes}`}
+      {rewriteIndicator && (
+        <RewriteIcon
+          className={`h-3 w-3 shrink-0 stroke-[2.4] ${isRouteRewrite ? '' : '-scale-x-100'} ${rewriteIndicator.classes}`}
           aria-label={rewriteIndicator.label}
         />
       )}

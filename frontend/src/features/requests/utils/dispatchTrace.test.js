@@ -19,6 +19,7 @@ test('model changes remain visible without legacy rewrite fields, including defa
     const route = summarizeRequestRoute(request);
     assert.equal(route.modelChanged, true);
     assert.equal(route.resourceChanged, false);
+    assert.equal(route.rewriteSource, 'route');
     assert.match(describeRequestRoutePath(request, route), /^gpt-6-astra → gpt-6.1-sol\n/);
     const unsent = summarizeRequestRoute({ ...request, originalModelName: 'gpt-6-astra', modelRewriteSource: 'route',
       routeSnapshot: { ...request.routeSnapshot, candidates: [], attempts: 0 } });
@@ -72,6 +73,31 @@ test('request trace retains stop budgets and recovery time when no upstream send
   assert.equal(value.maxAttempts, 5);
   assert.equal(value.maxDurationMs, 30000);
   assert.equal(value.nextRecoveryAt, '2026-11-17T01:00:00Z');
+});
+
+test('local Chat Completions bridge failures remain visible as pre-send skips on historical traces', () => {
+  const localError = 'chat completions bridge: unsupported message content';
+  const upstream = { ...candidate('claude', 2, 21, 201), endpoint: 'aicodelink::g28::main' };
+  const request = {
+    provider: 'claude', model: 'test-model',
+    endpointChain: [
+      { channel: 'anyrouter', credential_group: 'linuxdo', endpoint: '大陆网络优化', attempts: 1, local: true, error: localError },
+      { channel: 'aicodelink', credential_group: 'gemini', endpoint: 'main', attempts: 1, status_code: 200 },
+    ],
+    routeSnapshot: trace([
+      { action: 'attempt', candidate: upstream },
+      { action: 'success', candidate: upstream },
+    ], { attempts: 1, successful: true }),
+  };
+
+  const result = readRequestDispatchTrace(request, resources);
+
+  assert.equal(result.attemptCount, 1);
+  assert.equal(result.attempts.length, 1);
+  assert.equal(result.attempts[0].channel, 'aicodelink');
+  assert.deepEqual(result.skipped.map(item => [item.channel, item.credentialGroup, item.endpoint, item.reason, item.localError]), [
+    ['anyrouter', 'linuxdo', '大陆网络优化', 'protocol_incompatible', localError],
+  ]);
 });
 
 test('model route tooltip separates model changes from the saved origin and executed destination', () => {
@@ -167,6 +193,43 @@ test('model rewrite paths use the original model in the persisted dispatch snaps
     assert.equal(describeRequestRoutePath(request), provider === 'codex' ? 'original-model → rewritten-model\n渠道 A / 分组 A' : 'original-model → rewritten-model\nClaude 渠道 / Claude 分组');
   }
   assert.equal(describeRequestRoutePath({ model: 'target', originalModelName: 'source' }), 'source → target');
+});
+
+test('request model tags follow the last actual send across providers and retries', () => {
+  for (const provider of ['claude', 'codex']) {
+    const original = { ...candidate(provider, 1, 11, 101), model: 'gpt-6.2-sol' };
+    const routed = { ...candidate(provider, 2, 21, 201), model: 'gemini-4-neon' };
+    const unused = { ...routed, model: 'unused-model' };
+    const request = {
+      provider,
+      model: original.model,
+      modelRewriteSource: provider === 'claude' ? 'route' : '',
+      routeSnapshot: trace([
+        { candidate: routed, action: 'attempt' },
+        { candidate: unused, action: 'skipped' },
+      ], {
+        requested_model: original.model,
+        decision: { kind: 'model', targets: [{ channel_id: 2, group_id: 21, upstream_model: routed.model }] },
+      }),
+    };
+    const route = summarizeRequestRoute(request);
+    assert.equal(route.displayModel, routed.model);
+    assert.equal(route.rewriteSource, 'route');
+    assert.ok(describeRequestRoutePath(request, route).startsWith('gpt-6.2-sol → gemini-4-neon\n'));
+
+    request.routeSnapshot.candidates.push({ candidate: original, action: 'attempt' });
+    assert.equal(summarizeRequestRoute(request).displayModel, original.model);
+
+    request.routeSnapshot.candidates = [{ candidate: routed, action: 'skipped' }];
+    const unsent = summarizeRequestRoute(request);
+    assert.equal(unsent.displayModel, original.model);
+    assert.equal(unsent.rewriteSource, '');
+  }
+
+  const legacy = summarizeRequestRoute({ model: 'original-model', originalModelName: 'original-model',
+    modelRewriteSource: 'mapping', modelRewriteTarget: 'mapped-model' });
+  assert.equal(legacy.displayModel, 'mapped-model');
+  assert.equal(legacy.rewriteSource, 'mapping');
 });
 
 test('unsent model rules stay hidden and channel-only retries retain only actual resources', () => {
@@ -359,6 +422,48 @@ test('dispatch trace distinguishes actual attempts, repeated retries, skipped re
     ['渠道 A', '分组 A', '主端点', 'failed'], ['渠道 A', '分组 A', '主端点', 'failed'], ['渠道 B', '分组 B', '备用端点', 'success'],
   ]);
   assert.equal(result.skipped.length, 1);
+});
+
+test('dispatch trace retains upstream non-stream mode on the actual attempt', () => {
+  const native = candidate('claude', 1, 11, 101);
+  const bridged = { ...native, chat_completions_non_stream: true };
+  const result = readRequestDispatchTrace({ provider: 'claude', routeSnapshot: trace([
+    { candidate: bridged, action: 'attempt' }, { candidate: bridged, action: 'success' },
+    { candidate: native, action: 'attempt' }, { candidate: native, action: 'success' },
+  ]) }, resources);
+
+  assert.deepEqual(result.attempts.map(attempt => attempt.chatCompletionsNonStream), [true, false]);
+});
+
+test('dispatch trace preserves daily cost evidence on skipped candidates', () => {
+  const blocked = candidate('codex', 1, 11, 101);
+  const result = readRequestDispatchTrace({ provider: 'codex', routeSnapshot: trace([
+    { candidate: blocked, action: 'skipped', reason: 'daily_cost_limit_exceeded', blockage: {
+      reason: 'daily_cost_limit_exceeded', channel_name: 'ZeroCat', group_name: '稳定',
+      daily_used_usd: 10.012312948, daily_limit_usd: 10,
+    } },
+  ]) }, resources);
+
+  assert.equal(result.skipped[0].blockage.reason, 'daily_cost_limit_exceeded');
+  assert.equal(result.skipped[0].blockage.groupName, '稳定');
+  assert.equal(result.skipped[0].blockage.dailyUsedUsd, 10.012312948);
+  assert.equal(result.skipped[0].blockage.dailyLimitUsd, 10);
+});
+
+test('dispatch trace maps a daily limit reached marker for the crossing request detail', () => {
+  const result = readRequestDispatchTrace({ provider: 'codex', routeSnapshot: trace([], {
+    daily_cost_limit_reached: {
+      reason: 'daily_cost_limit_exceeded', provider: 'codex', channel_name: 'ZeroCat', group_name: '稳定',
+      daily_used_usd: 10.012313, daily_limit_usd: 10,
+    },
+  }) }, resources);
+
+  assert.deepEqual([
+    result.dailyCostLimitReached.channelName,
+    result.dailyCostLimitReached.groupName,
+    result.dailyCostLimitReached.dailyUsedUsd,
+    result.dailyCostLimitReached.dailyLimitUsd,
+  ], ['ZeroCat', '稳定', 10.012313, 10]);
 });
 
 test('request detail attaches only endpoint-chain errors to the matching send', () => {

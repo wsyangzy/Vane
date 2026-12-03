@@ -41,6 +41,7 @@ export const FAILURE_REASON_DETAILS = Object.freeze({
   quota_exhausted: '供应商额度已耗尽，请检查额度与重置时间',
   permission_scope_unknown: '上游拒绝此请求，需核对账号余额和访问权限',
   endpoint_unavailable: '上游端点暂不可用',
+  response_header_timeout: '等待上游响应头超时',
   model_not_found: '上游未提供此模型',
   context_length_exceeded: '会话内容太长，超出了当前模型一次能处理的范围',
   invalid_encrypted_content: '上游拒绝了会话中的加密历史内容',

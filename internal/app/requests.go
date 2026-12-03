@@ -157,6 +157,7 @@ func (a *App) getRequestByID(requestID string) (RequestListResult, error) {
 	result.Total = 1
 	if detail.EndTime != nil {
 		a.enrichRequestDiagnostics(ctx, result.Requests)
+		a.annotateDailyCostLimitCrossing(ctx, tracker, *detail, &result.Requests[0])
 	}
 	return result, nil
 }

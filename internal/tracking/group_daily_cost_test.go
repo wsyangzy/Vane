@@ -56,6 +56,41 @@ func TestCredentialGroupDailyCostUsesConfiguredDayAndExactRoute(t *testing.T) {
 	}
 }
 
+func TestCredentialGroupDailyCostAtStopsAtTheRequestTimestamp(t *testing.T) {
+	tracker, err := NewUsageTracker(&Config{
+		Enabled:         true,
+		DatabasePath:    filepath.Join(t.TempDir(), "usage.db"),
+		BufferSize:      100,
+		BatchSize:       10,
+		FlushInterval:   time.Hour,
+		CleanupInterval: 24 * time.Hour,
+		RetentionDays:   30,
+	}, "Asia/Hong_Kong")
+	require.NoError(t, err)
+	t.Cleanup(func() { tracker.Close() })
+
+	start := tracker.now().Truncate(time.Second)
+	before := start.Add(-time.Hour)
+	after := start.Add(time.Hour)
+	for _, request := range []struct {
+		id   string
+		at   time.Time
+		cost float64
+	}{
+		{id: "before", at: before, cost: 9.9},
+		{id: "crossing", at: start, cost: 0.2},
+		{id: "after", at: after, cost: 0.5},
+	} {
+		_, err := tracker.db.Exec(`INSERT INTO request_logs (request_id, start_time, status, provider, channel, group_name, total_cost_usd)
+			VALUES (?, ?, 'completed', 'codex', 'ZeroCat', '稳定', ?)`, request.id, request.at.Format("2006-01-02 15:04:05"), request.cost)
+		require.NoError(t, err)
+	}
+
+	used, err := tracker.CredentialGroupDailyCostAt(context.Background(), "codex", "ZeroCat", "稳定", start)
+	require.NoError(t, err)
+	require.InDelta(t, 10.1, used, 1e-9)
+}
+
 func TestCredentialGroupDailyCostUsesCalculatedCostAndFrozenMultiplier(t *testing.T) {
 	for _, provider := range []string{"claude", "codex"} {
 		t.Run(provider, func(t *testing.T) {

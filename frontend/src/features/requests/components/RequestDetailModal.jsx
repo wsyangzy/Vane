@@ -424,9 +424,9 @@ const RequestDetailModal = ({ isOpen, onClose, request, positioningRef, initialT
   const diagnosticErrorText = protocolDiagnostics.length
     ? `${errorText}\n\n请求格式诊断：\n${protocolDiagnostics.join('\n')}` : errorText;
   const routeSummary = summarizeRequestRoute(request);
-  const modelRewriteSource = request.modelRewriteSource || request.model_rewrite_source || (routeSummary.modelChanged ? 'changed' : '');
-  const originalModelName = routeSummary.sourceModel;
-  const modelRewriteTarget = request.modelRewriteTarget || request.model_rewrite_target || request.model || '';
+  const modelRewriteSource = routeSummary.rewriteSource;
+  const isRouteRewrite = modelRewriteSource === 'route';
+  const ModelRewriteIcon = isRouteRewrite ? Route : Replace;
   const modelRewriteLabelMap = {
     mapping: '模型映射',
     channel_model: '渠道覆盖',
@@ -617,7 +617,6 @@ const RequestDetailModal = ({ isOpen, onClose, request, positioningRef, initialT
                   <div className="flex items-center justify-between gap-3 py-2.5">
                     <span className="shrink-0 text-sm font-medium text-slate-500">模型名称</span>
                     <ModelTag model={request.model} provider={request.provider} method={request.method} path={request.path} compact
-                      rewriteSource={modelRewriteSource} originalModel={originalModelName} rewriteTarget={modelRewriteTarget}
                       routeSnapshot={request.routeSnapshot || request.route_snapshot} routeSummary={routeSummary}
                       routePath={describeRequestRoutePath(request, routeSummary)} />
                   </div>
@@ -711,9 +710,9 @@ const RequestDetailModal = ({ isOpen, onClose, request, positioningRef, initialT
                     <div className="flex items-center justify-between gap-4 py-3 border-t border-slate-100">
                       <span className="text-sm font-medium text-slate-500">{modelRewriteLabel}</span>
                       <div className="flex items-center justify-end gap-2 min-w-0">
-                        <Replace className={`h-3.5 w-3.5 shrink-0 -scale-x-100 stroke-[2.4] ${modelRewriteIconClassMap[modelRewriteSource] || 'text-slate-400'}`} />
+                        <ModelRewriteIcon className={`h-3.5 w-3.5 shrink-0 stroke-[2.4] ${isRouteRewrite ? '' : '-scale-x-100'} ${modelRewriteIconClassMap[modelRewriteSource] || 'text-slate-400'}`} />
                         <span className="text-sm font-mono text-slate-900 text-right break-all">
-                          {routeSummary.paths.length ? [...new Set(routeSummary.paths.map(path => path.model))].join('；') : `${originalModelName || '-'} → ${modelRewriteTarget}`}
+                          {routeSummary.paths.length ? [...new Set(routeSummary.paths.map(path => path.model))].join('；') : routeSummary.models.join(' → ')}
                         </span>
                       </div>
                     </div>

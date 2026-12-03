@@ -203,13 +203,9 @@ const renderCell = (column, request, onViewDispatch, showDate, auxiliary, route)
           method={request.method}
           path={request.path}
           provider={request.provider}
-          rewriteSource={request.modelRewriteSource || request.model_rewrite_source || ''}
-          originalModel={request.originalModelName || request.original_model_name || ''}
-          rewriteTarget={request.modelRewriteTarget || request.model_rewrite_target || request.model || ''}
           routeSnapshot={request.routeSnapshot || request.route_snapshot}
           routeSummary={route}
           routePath={routePath}
-          routeExecuted={request.dispatchTrace?.ruleExecuted ?? null}
         />
       );
     }

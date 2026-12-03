@@ -166,6 +166,10 @@ test('retry budget message identifies Vane as the stop source', () => {
 	assert.equal(describeFailureReason('retry_budget_exhausted'), 'Vane 已达到本次请求重试上限并停止继续尝试');
 });
 
+test('response-header timeouts identify the failed upstream wait', () => {
+  assert.equal(describeFailureReason('response_header_timeout'), '等待上游响应头超时');
+});
+
 test('retry stop reasons distinguish no sends, count limits and elapsed-time limits without exposing raw bodies', () => {
   const request = { provider: 'codex', failure_reason: 'recovery_outside_budget', http_status_is_upstream: false,
     last_failure_reason: '<html>private upstream content</html>',
