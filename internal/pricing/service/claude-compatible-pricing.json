@@ -1,6 +1,6 @@
 {
-  "source": "https://api-docs.deepseek.com/quick_start/pricing; https://docs.z.ai/guides/overview/pricing; https://platform.kimi.ai/docs/pricing/chat; https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-  "as_of": "2026-11-11",
+  "source": "https://api-docs.deepseek.com/quick_start/pricing; https://docs.z.ai/guides/overview/pricing; https://platform.kimi.ai/docs/pricing/chat; https://www.alibabacloud.com/help/en/model-studio/model-pricing; https://ai.google.dev/gemini-api/docs/pricing; https://vercel.com/ai-gateway/models/google/gemini-4-neon; https://pricing.aireserve.com/",
+  "as_of": "2026-12-01",
   "records": [
     {
       "model_name": "deepseek-flash",
@@ -130,6 +130,24 @@
       "cache_creation_price_5m": 0.375,
       "cache_creation_price_1h": 0.375,
       "cache_read_price": 0.06
+    },
+    {
+      "model_name": "gemini-4-carbon",
+      "provider": "claude",
+      "input_price": 4.0,
+      "output_price": 20.0,
+      "cache_creation_price_5m": 4.0,
+      "cache_creation_price_1h": 4.0,
+      "cache_read_price": 0.2
+    },
+    {
+      "model_name": "gemini-4-neon",
+      "provider": "claude",
+      "input_price": 3.0,
+      "output_price": 15.0,
+      "cache_creation_price_5m": 3.0,
+      "cache_creation_price_1h": 3.0,
+      "cache_read_price": 0.15
     }
   ]
 }
