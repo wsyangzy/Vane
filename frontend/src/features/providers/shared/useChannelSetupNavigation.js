@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 export default function useChannelSetupNavigation({ loading, saving, setError }) {
   const id = useId();
@@ -22,6 +22,11 @@ export default function useChannelSetupNavigation({ loading, saving, setError })
     setError('');
     setStep(step + 1);
   };
+  const reset = useCallback(() => {
+    destination.current = null;
+    setStep(0);
+    setFurthestStep(0);
+  }, []);
   const moveForward = (index) => {
     destination.current = index;
     document.getElementById(formId)?.requestSubmit();
@@ -41,5 +46,5 @@ export default function useChannelSetupNavigation({ loading, saving, setError })
   };
   const cancelPendingNavigation = () => { destination.current = null; };
 
-  return { id, step, furthestStep, formId, advance, navigate, next, cancelPendingNavigation };
+  return { id, step, furthestStep, formId, advance, navigate, next, reset, cancelPendingNavigation };
 }

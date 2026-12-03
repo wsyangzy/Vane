@@ -11,6 +11,7 @@ import MultiplierSettingsModal from '@/features/providers/shared/billing/Multipl
 import { getCacheWritePolicyLabel } from '@/features/providers/shared/billing/multiplierPricing.js';
 import BillingRuleEditor, { createDefaultBillingRuleRow, parseBillingRuleRows } from './BillingRuleEditor.jsx';
 import { buildModelMappingPayload } from '@/features/providers/shared/routing/modelMapping.js';
+import FieldErrorBubble from '@/features/providers/shared/FieldErrorBubble.jsx';
 import { parseModelMultiplierRows } from '@/features/providers/shared/billing/modelMultiplierRows.js';
 import { isWailsEnvironment } from '@/services/wails/index.js';
 import { buildInitialCredentialGroupForm, CODEX_CREDENTIAL_GROUP_FORM_TABS, CODEX_CREDENTIAL_GROUP_CREATE_FORM_TABS, CODEX_BILLING_MODES, BILLING_OUTPUT_TOKEN_SOURCE_OPTIONS, STANDARD_ENDPOINT_MULTIPLIER_FIELDS, LONG_CONTEXT_ENDPOINT_MULTIPLIER_FIELDS, parseEndpointMultiplierPayload } from '../model.js';
@@ -18,13 +19,15 @@ import { buildInitialCredentialGroupForm, CODEX_CREDENTIAL_GROUP_FORM_TABS, CODE
 // ============================================================================
 // 凭证分组编辑弹窗
 // ============================================================================
-const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = false, loading, serverError, endpointCopyOptions = [], onCancel, onSave, embedded = false, formId, setupSection, onCredentialsReady }) => {
+const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = false, loading, serverError, endpointCopyOptions = [], onCancel, onSave, embedded = false, formId, setupSection, onCredentialsReady, onModelReady, onFormStepChange }) => {
   const [formData, setFormData] = useState(() => buildInitialCredentialGroupForm(group, channel));
   const [standardMultiplierSettingsOpen, setStandardMultiplierSettingsOpen] = useState(false);
   const [longContextSettingsOpen, setLongContextSettingsOpen] = useState(false);
   const [storedActiveTab, setActiveTab] = useState('basic');
   const activeTab = setupSection || storedActiveTab;
   const [fieldError, setFieldError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [fieldErrorAttempt, setFieldErrorAttempt] = useState(0);
   const [showApiKey, setShowApiKey] = useState(false);
   const isWails = isWailsEnvironment();
   const modalTopPadding = isWails ? 48 : 16;
@@ -59,8 +62,25 @@ const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = f
     ? CODEX_CREDENTIAL_GROUP_CREATE_FORM_TABS
     : CODEX_CREDENTIAL_GROUP_FORM_TABS).filter((tab) => !continueToEndpoint || tab.key !== 'model');
 
+  const setCredentialFieldError = (field, message) => {
+    setFieldErrors({ [field]: message });
+    setFieldErrorAttempt((attempt) => attempt + 1);
+    setFieldError('');
+  };
+
+  const clearCredentialFieldError = (field) => {
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  };
+
   const updateField = (key, value) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
+    if (!embedded || key === 'authMode') clearCredentialFieldError(key);
+    if (key === 'authMode') clearCredentialFieldError('apiKey');
     if (fieldError) setFieldError('');
   };
 
@@ -151,17 +171,19 @@ const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = f
     const subscriptionError = validateSubscription(formData);
     if (subscriptionError) { setFieldError(subscriptionError); setFormStep('details'); setActiveTab('basic'); return null; }
     if (!name) {
-      setFieldError('分组名称不能为空');
+      setCredentialFieldError('name', '分组名称不能为空');
       setFormStep('details');
       setActiveTab('basic');
       return null;
     }
     if (formData.authMode !== 'client_passthrough' && !apiKey) {
-      setFieldError('API Key 不能为空');
+      setCredentialFieldError('apiKey', 'API Key 不能为空');
       setFormStep('details');
       setActiveTab('basic');
       return null;
     }
+    clearCredentialFieldError('name');
+    clearCredentialFieldError('apiKey');
     return { name, apiKey };
   };
 
@@ -173,11 +195,12 @@ const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = f
 	  : 'inherit';
 	const dailyCostLimitUSD = Number(formData.dailyCostLimitUSD);
 	if (!Number.isFinite(dailyCostLimitUSD) || dailyCostLimitUSD < 0) {
-	  setFieldError('每日成本限额必须是大于或等于 0 的数字');
+	  setCredentialFieldError('dailyCostLimitUSD', '每日成本限额必须是大于或等于 0 的数字');
 	  setFormStep('details');
 	  setActiveTab('billing');
 	  return null;
 	}
+	clearCredentialFieldError('dailyCostLimitUSD');
     const multiplierResult = parseEndpointMultiplierPayload({
       costMultiplier: formData.costMultiplier,
       inputCostMultiplier: formData.inputCostMultiplier,
@@ -248,6 +271,10 @@ const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = f
       if (validateCredentials()) { setFieldError(''); onCredentialsReady?.(); }
       return;
     }
+    if (setupSection === 'model') {
+      onModelReady?.();
+      return;
+    }
     const payload = buildSubmitPayload();
     if (!payload) return;
     if (!isEdit && copyEndpointsEnabled && !selectedCopyOption?.value) {
@@ -259,6 +286,7 @@ const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = f
     if (!isEdit && selectedCopyOption?.value && selectedCopyOption.endpoints?.length > 0) {
       setCopyStepEndpoints(selectedCopyOption.endpoints);
       setFormStep('copyNames');
+      onFormStepChange?.(true);
       setFieldError('');
       return;
     }
@@ -312,6 +340,7 @@ const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = f
               onCancel={onCancel}
               onBack={() => {
                 setFormStep('details');
+                onFormStepChange?.(false);
                 setActiveTab('copy');
               }}
               onConfirm={handleConfirmCopyNames}
@@ -338,26 +367,33 @@ const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = f
 
             {activeTab === 'basic' && (
               <div className="space-y-4">
-                <Input
-                  label="分组名称"
-                  value={formData.name}
-                  onChange={(event) => updateField('name', event.target.value)}
-                  placeholder="例如：主账号 / 高倍率组"
-                  autoFocus
-                  disabled={loading}
-                />
+                <FieldErrorBubble error={embedded ? fieldErrors.name : undefined} attempt={fieldErrorAttempt}>
+                  <Input
+                    label="分组名称"
+                    value={formData.name}
+                    onChange={(event) => updateField('name', event.target.value)}
+                    placeholder="例如：主账号 / 高倍率组"
+                    autoFocus
+                    disabled={loading}
+                    aria-invalid={fieldErrors.name ? 'true' : undefined}
+                    className={fieldErrors.name ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : ''}
+                  />
+                </FieldErrorBubble>
+                {!embedded && fieldErrors.name && <p role="alert" className="mt-1 text-xs text-rose-500">{fieldErrors.name}</p>}
 
                 <div><label className="mb-1.5 block text-sm font-medium text-slate-700">认证方式</label><CustomSelect value={formData.authMode} options={[{ value: 'group_credential', label: '分组凭证' }, { value: 'client_passthrough', label: '官方订阅' }]} onChange={(authMode) => updateField('authMode', authMode)} disabled={loading} /></div>
                 {formData.authMode === 'client_passthrough' ? <SubscriptionSettings provider="codex" value={formData.subscription} onChange={(value) => updateField('subscription', value)} disabled={loading} /> : (
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-slate-700">API Key</label>
+                  <FieldErrorBubble error={embedded ? fieldErrors.apiKey : undefined} attempt={fieldErrorAttempt}>
                   <div className="relative">
                     <input
                       type={showApiKey ? 'text' : 'password'}
                       value={formData.apiKey}
                       onChange={(event) => updateField('apiKey', event.target.value)}
                       placeholder={isEdit && group?.apiKeyMasked ? group.apiKeyMasked : 'sk-...'}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 pr-10 font-mono text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden [&::-webkit-credentials-auto-fill-button]:hidden"
+                      aria-invalid={fieldErrors.apiKey ? 'true' : undefined}
+                      className={`w-full rounded-lg border px-3 py-2 pr-10 font-mono text-sm focus:outline-none focus:ring-2 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden [&::-webkit-credentials-auto-fill-button]:hidden ${fieldErrors.apiKey ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-500'}`}
                       disabled={loading}
                     />
                     <button
@@ -369,6 +405,8 @@ const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = f
                       {showApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
                     </button>
                   </div>
+                  </FieldErrorBubble>
+                  {!embedded && fieldErrors.apiKey && <p role="alert" className="mt-1 text-xs text-rose-500">{fieldErrors.apiKey}</p>}
                 </div>
 
                 )}
@@ -415,6 +453,17 @@ const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = f
                         </div>
                       </button>
                     )}
+                  </div>
+                )}
+                {setupSection === 'basic' && canCopyEndpoints && copyEndpointsEnabled && (
+                  <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                    <div className="mb-2 text-xs font-medium text-slate-600">选择复制来源</div>
+                    <EndpointCopySourcePicker
+                      options={copyChoices}
+                      value={formData.copyEndpointsFromGroupId || ''}
+                      onChange={updateCopySource}
+                      disabled={loading}
+                    />
                   </div>
                 )}
               </div>
@@ -521,15 +570,19 @@ const CredentialGroupFormModal = ({ mode, channel, group, continueToEndpoint = f
               <div className="space-y-4">
 				<div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
 				  <label className="mb-1.5 block text-sm font-medium text-slate-700">每日成本限额（USD）</label>
+				  <FieldErrorBubble error={embedded ? fieldErrors.dailyCostLimitUSD : undefined} attempt={fieldErrorAttempt}>
 				  <input
 					type="number"
 					min="0"
 					step="0.01"
 					value={formData.dailyCostLimitUSD}
 					onChange={(event) => updateField('dailyCostLimitUSD', event.target.value)}
-					className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+					aria-invalid={fieldErrors.dailyCostLimitUSD ? 'true' : undefined}
+					className={`w-full rounded-lg border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 ${fieldErrors.dailyCostLimitUSD ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20'}`}
 					disabled={loading}
 				  />
+				  </FieldErrorBubble>
+				  {!embedded && fieldErrors.dailyCostLimitUSD && <p role="alert" className="mt-1 text-xs text-rose-500">{fieldErrors.dailyCostLimitUSD}</p>}
 				  <p className="mt-1 text-xs text-slate-500">0 表示不限额；达到限额后自动切换到其他凭证分组。</p>
 				</div>
 				<div>

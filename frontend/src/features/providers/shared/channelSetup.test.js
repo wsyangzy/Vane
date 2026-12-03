@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createChannelSetupCommitter } from './channelSetup.js';
+
+const channelSetupStyles = await readFile(new URL('./channelSetup.css', import.meta.url), 'utf8');
 
 const setup = () => {
   const calls = [];
@@ -110,4 +113,10 @@ test('simultaneous final submissions cannot create duplicate channels', async ()
   release();
   await first;
   assert.deepEqual(calls, ['create', 'find', 'group', 'endpoint']);
+});
+
+test('canvas-scoped setup dialogs fit the operation viewport and keep navigation fixed', () => {
+  assert.match(channelSetupStyles, /\.canvas-floating-layer\s+\.channel-setup-dialog\s*\{\s*max-height:\s*calc\(100%\s*-\s*24px\);\s*\}/);
+  assert.match(channelSetupStyles, /\.channel-setup-content\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(channelSetupStyles, /\.channel-setup-footer\s*\{[^}]*flex-shrink:\s*0/);
 });

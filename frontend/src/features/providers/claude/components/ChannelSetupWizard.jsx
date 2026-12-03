@@ -25,8 +25,7 @@ export default function ChannelSetupWizard({ channels, loading, onCancel, onSave
   };
   return <ChannelSetupDialog provider="claude" step={step} furthestStep={furthestStep} onStepChange={navigate} onNext={next} onDraftChange={cancelPendingNavigation} onClose={onCancel} onComplete={save}
     loading={loading} error={error} formId={formId} panels={[
-      { steps: [0], content: <CreateChannelModal key="channel" open embedded formId={`${id}-0`} loading={loading} onSubmit={payload => {
-        if (channels.some(item => item.name === payload.name)) { setError('渠道名称已存在'); return; }
+      { steps: [0], content: <CreateChannelModal key="channel" open embedded formId={`${id}-0`} loading={loading} existingChannels={channels} onSubmit={payload => {
         setChannel(payload); advance();
       }} /> },
       { steps: [1, 2], content: channel && <ClaudeCredentialGroupFormModal key="group" open embedded formId={`${id}-1`} channelName={channel.name} group={initialGroup} continueToEndpoint loading={loading}

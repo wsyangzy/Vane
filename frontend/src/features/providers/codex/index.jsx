@@ -24,10 +24,29 @@ import { ActiveChannelPauseDialog } from './components/ActiveChannelPauseDialog.
 import { CodexEndpointDetailModal } from './components/CodexEndpointDetailModal.jsx';
 import { ChannelCard } from './components/ChannelCard.jsx';
 import ModalPortalScope from '@/shared/ui/ModalPortalScope.jsx';
+import ResourceSetupWizard from '@/features/providers/shared/ResourceSetupWizard.jsx';
+import { isSubscriptionGroup } from '@/features/providers/shared/subscriptions/subscriptionSettings.js';
 
 // ============================================================================
 // 主页面
 // ============================================================================
+const CREDENTIAL_GROUP_SETUP_STEPS = [
+  { section: 'basic', label: '凭证信息', title: '配置凭证分组', description: '设置分组名称、认证方式和访问凭证。' },
+  { section: 'model', label: '模型策略', title: '设置模型策略', description: '选择模型处理方式，并按需配置映射与支持范围。' },
+  { section: 'billing', label: '成本倍率', title: '设置成本倍率', description: '配置计费倍率、计费规则与每日成本限额。' }
+];
+
+const CODEX_ENDPOINT_SETUP_STEPS = [
+  { section: 'basic', label: '基本信息', title: '配置端点信息', description: '选择归属分组，并填写端点名称和上游地址。' },
+  { section: 'path', label: '接口路径', title: '设置接口路径', description: '选择此端点支持的 Codex API 路径。' },
+  { section: 'routing', label: '请求设置', title: '调整请求设置', description: '设置线路优先级、健康检查和请求超时。' }
+];
+
+const CODEX_SUBSCRIPTION_ENDPOINT_SETUP_STEPS = [
+  CODEX_ENDPOINT_SETUP_STEPS[0],
+  CODEX_ENDPOINT_SETUP_STEPS[2]
+];
+
 const CodexPage = ({ clientVersion, onViewRequests }) => {
   const toast = useToast();
   const [channels, setChannels] = useState([]);
@@ -746,21 +765,46 @@ const CodexPage = ({ clientVersion, onViewRequests }) => {
       )}
 
       {showCredentialGroupForm && (
-        <CredentialGroupFormModal
-          channels={channels}
-          mode={credentialGroupFormMode}
-          channel={credentialGroupFormChannel}
-          group={editingCredentialGroup}
-          loading={
-            credentialGroupFormMode === 'edit'
-              ? actionLoading === `save-credential-group-${editingCredentialGroup?.id}`
-              : actionLoading === 'create-credential-group'
-          }
-          serverError={credentialGroupFormError}
-          endpointCopyOptions={credentialGroupEndpointCopyOptions}
-          onCancel={closeCredentialGroupForm}
-          onSave={handleSaveCredentialGroup}
-        />
+        credentialGroupFormMode === 'create' ? (
+          <ResourceSetupWizard
+            provider="codex"
+            caption="添加 Codex 凭证分组"
+            ariaLabel="添加 Codex 凭证分组"
+            steps={CREDENTIAL_GROUP_SETUP_STEPS}
+            completeLabel="添加分组"
+            loading={actionLoading === 'create-credential-group'}
+            onCancel={closeCredentialGroupForm}
+            renderForm={({ formId, section, advance, onFormStepChange }) => (
+              <CredentialGroupFormModal
+                mode="create"
+                channel={credentialGroupFormChannel}
+                loading={actionLoading === 'create-credential-group'}
+                serverError={credentialGroupFormError}
+                endpointCopyOptions={credentialGroupEndpointCopyOptions}
+                embedded
+                formId={formId}
+                setupSection={section}
+                onCredentialsReady={advance}
+                onModelReady={advance}
+                onFormStepChange={onFormStepChange}
+                onCancel={closeCredentialGroupForm}
+                onSave={handleSaveCredentialGroup}
+              />
+            )}
+          />
+        ) : (
+          <CredentialGroupFormModal
+            channels={channels}
+            mode={credentialGroupFormMode}
+            channel={credentialGroupFormChannel}
+            group={editingCredentialGroup}
+            loading={actionLoading === `save-credential-group-${editingCredentialGroup?.id}`}
+            serverError={credentialGroupFormError}
+            endpointCopyOptions={credentialGroupEndpointCopyOptions}
+            onCancel={closeCredentialGroupForm}
+            onSave={handleSaveCredentialGroup}
+          />
+        )
       )}
 
 	  {selectedCredentialGroupDetail?.group && (
@@ -777,20 +821,49 @@ const CodexPage = ({ clientVersion, onViewRequests }) => {
 	  )}
 
       {showEndpointForm && (
-        <EndpointFormModal
-          mode={endpointFormMode}
-          channel={endpointFormChannel}
-          endpoint={editingEndpoint}
-          credentialGroup={endpointFormCredentialGroup}
-          loading={
-            endpointFormMode === 'edit'
-              ? actionLoading === `save-endpoint-${editingEndpoint?.id}`
-              : actionLoading === 'create-endpoint'
-          }
-          serverError={endpointFormError}
-          onCancel={closeEndpointForm}
-          onSave={handleSaveEndpoint}
-        />
+        endpointFormMode === 'create' ? (
+          <ResourceSetupWizard
+            provider="codex"
+            caption="添加 Codex 端点"
+            ariaLabel="添加 Codex 端点"
+            steps={isSubscriptionGroup(endpointFormCredentialGroup) ? CODEX_SUBSCRIPTION_ENDPOINT_SETUP_STEPS : CODEX_ENDPOINT_SETUP_STEPS}
+            completeLabel="创建端点"
+            loading={actionLoading === 'create-endpoint'}
+            onCancel={closeEndpointForm}
+            renderForm={({ formId, section, advance }) => (
+              <EndpointFormModal
+                mode="create"
+                channel={endpointFormChannel}
+                credentialGroup={endpointFormCredentialGroup}
+                loading={actionLoading === 'create-endpoint'}
+                serverError={endpointFormError}
+                embedded
+                formId={formId}
+                setupSection={section}
+                onSectionReady={advance}
+                onCredentialGroupChange={credentialGroupId => {
+                  const selectedGroup = getCredentialGroups(endpointFormChannel).find(
+                    group => Number(group.id) === Number(credentialGroupId)
+                  );
+                  if (selectedGroup) setEndpointFormCredentialGroup(selectedGroup);
+                }}
+                onCancel={closeEndpointForm}
+                onSave={handleSaveEndpoint}
+              />
+            )}
+          />
+        ) : (
+          <EndpointFormModal
+            mode={endpointFormMode}
+            channel={endpointFormChannel}
+            endpoint={editingEndpoint}
+            credentialGroup={endpointFormCredentialGroup}
+            loading={actionLoading === `save-endpoint-${editingEndpoint?.id}`}
+            serverError={endpointFormError}
+            onCancel={closeEndpointForm}
+            onSave={handleSaveEndpoint}
+          />
+        )
       )}
 
       {selectedEndpointDetail?.endpoint && (

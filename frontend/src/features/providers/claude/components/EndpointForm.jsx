@@ -8,6 +8,7 @@ import { Clock3, Database, Hash, KeyRound, Route, ShieldOff, X, Save, AlertCircl
 import { Button, CustomSelect, SegmentedTabs } from '@/shared/ui/index.js';
 import { renderModalPortal } from '@/shared/ui/modalPortal.js';
 import { getErrorMessage } from '@/features/providers/shared/formatters.js';
+import FieldErrorBubble from '@/features/providers/shared/FieldErrorBubble.jsx';
 import { formatMultiplierExpression } from '@/shared/lib/multiplier.js';
 import { isSubscriptionGroup } from '../utils/subscription.js';
 
@@ -20,12 +21,8 @@ const ENDPOINT_FORM_TABS = [
 // 表单输入组件
 // ============================================
 
-const FormInput = ({ label, name, value, onChange, type = 'text', placeholder, required, disabled, help, error, inputMode, min, step }) => (
-  <div className="space-y-1">
-    <label className="block text-sm font-medium text-slate-700">
-      {label}
-      {required && <span className="text-rose-500 ml-1">*</span>}
-    </label>
+const FormInput = ({ label, name, value, onChange, type = 'text', placeholder, required, disabled, help, error, errorAttempt = 0, embedded = false, inputMode, min, step }) => {
+  const input = (
     <input
       type={type}
       name={name}
@@ -38,6 +35,7 @@ const FormInput = ({ label, name, value, onChange, type = 'text', placeholder, r
       step={step}
       autoComplete="off"
       data-form-type="other"
+      aria-invalid={error ? 'true' : undefined}
       className={`
         w-full px-3 py-2 border rounded-lg text-sm
         focus:outline-none focus:ring-2
@@ -46,10 +44,22 @@ const FormInput = ({ label, name, value, onChange, type = 'text', placeholder, r
         ${disabled ? 'cursor-not-allowed' : ''}
       `}
     />
-    {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
-    {help && <p className="text-xs text-slate-400">{help}</p>}
-  </div>
-);
+  );
+
+  return (
+    <div className="space-y-1">
+      <label className="block text-sm font-medium text-slate-700">
+        {label}
+        {required && <span className="text-rose-500 ml-1">*</span>}
+      </label>
+      <FieldErrorBubble error={embedded ? error : undefined} attempt={errorAttempt}>
+        {input}
+      </FieldErrorBubble>
+      {error && !embedded && <p role="alert" className="text-xs text-rose-500">{error}</p>}
+      {help && <p className="text-xs text-slate-400">{help}</p>}
+    </div>
+  );
+};
 
 const FormCheckbox = ({ label, name, checked, onChange, help, icon: Icon, disabled = false }) => (
   <button
@@ -106,6 +116,8 @@ const EndpointForm = ({
   initialSetup = false,
   embedded = false,
   formId,
+  setupSection,
+  onBasicReady,
   onSave,
   onCancel,
   loading = false
@@ -168,10 +180,12 @@ const EndpointForm = ({
   // Keep endpoint inputs when revisiting earlier steps, while the locked
   // channel/group always reflects the wizard's latest validated selection.
   const formData = embedded ? { ...storedFormData, channel: defaultChannel, credentialGroupId: defaultCredentialGroupId } : storedFormData;
-  const [activeTab, setActiveTab] = useState('basic');
+  const [storedActiveTab, setActiveTab] = useState('basic');
+  const activeTab = setupSection || storedActiveTab;
 
   // 表单错误
   const [errors, setErrors] = useState({});
+  const [validationAttempt, setValidationAttempt] = useState(0);
 
   const channelOptions = [
     ...((!uniqueChannels.includes(formData.channel) && formData.channel)
@@ -218,13 +232,13 @@ const EndpointForm = ({
       return next;
     });
     // 清除对应字段的错误
-    if (errors[name]) {
+    if (errors[name] && !embedded) {
       setErrors(prev => ({ ...prev, [name]: null }));
     }
   };
 
   // 表单验证
-  const validateForm = () => {
+  const validateForm = ({ basicOnly = false } = {}) => {
     const newErrors = {};
 
     if (!formData.channel.trim()) {
@@ -238,16 +252,18 @@ const EndpointForm = ({
     } else if (!subscriptionMode && !/^https?:\/\/.+/.test(formData.url)) {
       newErrors.url = '请输入有效的 URL (以 http:// 或 https:// 开头)';
     }
-    const priorityRaw = String(formData.priority ?? '').trim();
-    if (priorityRaw !== '') {
-      const priorityValue = Number(priorityRaw);
-      if (!Number.isInteger(priorityValue) || priorityValue < 0) {
-        newErrors.priority = '优先级必须是大于等于 0 的整数';
+    if (!basicOnly) {
+      const priorityRaw = String(formData.priority ?? '').trim();
+      if (priorityRaw !== '') {
+        const priorityValue = Number(priorityRaw);
+        if (!Number.isInteger(priorityValue) || priorityValue < 0) {
+          newErrors.priority = '优先级必须是大于等于 0 的整数';
+        }
       }
-    }
-    const timeoutRaw = String(formData.timeoutSeconds ?? '').trim();
-    if (timeoutRaw !== '' && (!Number.isInteger(Number(timeoutRaw)) || Number(timeoutRaw) < 0)) {
-      newErrors.timeoutSeconds = '超时时间必须是大于等于 0 的整数秒数';
+      const timeoutRaw = String(formData.timeoutSeconds ?? '').trim();
+      if (timeoutRaw !== '' && (!Number.isInteger(Number(timeoutRaw)) || Number(timeoutRaw) < 0)) {
+        newErrors.timeoutSeconds = '超时时间必须是大于等于 0 的整数秒数';
+      }
     }
 
     const targetChannel = formData.channel.trim();
@@ -266,8 +282,13 @@ const EndpointForm = ({
 
       if (conflict) {
         const groupName = selectedCredentialGroup?.name || '默认分组';
-        newErrors.submit = `同一凭证分组内端点名称必须唯一：渠道 '${targetChannel}' / 分组 '${groupName}' 已存在同名端点 '${targetName}'，请修改名称或选择其他分组`;
-        newErrors.name = newErrors.submit;
+        const conflictMessage = `同一凭证分组内端点名称必须唯一：渠道 '${targetChannel}' / 分组 '${groupName}' 已存在同名端点 '${targetName}'，请修改名称或选择其他分组`;
+        if (embedded) {
+          newErrors.name = '该凭证分组已有同名端点';
+        } else {
+          newErrors.submit = conflictMessage;
+          newErrors.name = conflictMessage;
+        }
       }
     }
 
@@ -278,12 +299,20 @@ const EndpointForm = ({
     }
 
     setErrors(newErrors);
+    if (Object.keys(newErrors).length > 0) {
+      setValidationAttempt((attempt) => attempt + 1);
+    }
     return Object.keys(newErrors).length === 0;
   };
 
   // 提交表单
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (setupSection === 'basic') {
+      if (validateForm({ basicOnly: true })) onBasicReady?.();
+      return;
+    }
 
     if (!validateForm()) {
       return;
@@ -333,7 +362,7 @@ const EndpointForm = ({
 
         {/* 表单内容 - 可滚动区域 */}
         <form id={formId} onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden" autoComplete="off">
-          <div className="border-b border-slate-100 bg-slate-50/70 px-6 py-3">
+          {!setupSection && <div className="border-b border-slate-100 bg-slate-50/70 px-6 py-3">
             <SegmentedTabs
               tabs={ENDPOINT_FORM_TABS}
               activeTab={activeTab}
@@ -342,7 +371,7 @@ const EndpointForm = ({
               className="grid-cols-2"
               buttonPaddingClass="px-2 sm:px-3"
             />
-          </div>
+          </div>}
 
           <div className={`p-6 overflow-y-auto flex-1 ${embedded ? 'channel-setup-fields' : ''}`}>
           {/* 提交错误提示 */}
@@ -492,11 +521,11 @@ const EndpointForm = ({
                   placeholder="e.g. api-primary"
                   required
                   disabled={loading}
+                  embedded={embedded}
+                  error={errors.name}
+                  errorAttempt={validationAttempt}
                   help={isEditMode ? '唯一标识符（可修改，保存后将同步更新历史记录显示）' : '唯一标识符'}
                 />
-                {errors.name && (
-                  <p className="text-xs text-rose-500 mt-1">{errors.name}</p>
-                )}
               </div>
 
               <div className={selectedChannelGroups.length > 0 ? '' : 'col-span-2'}>
@@ -509,10 +538,10 @@ const EndpointForm = ({
                   onChange={handleChange}
                   placeholder="https://api.example.com"
                   required
+                  embedded={embedded}
+                  error={errors.url}
+                  errorAttempt={validationAttempt}
                 />
-                {errors.url && (
-                  <p className="text-xs text-rose-500 mt-1">{errors.url}</p>
-                )}
               </div>
             </div>
           </div>
@@ -537,12 +566,12 @@ const EndpointForm = ({
                     type="number"
                     min="0"
                     disabled={loading}
+                    embedded={embedded}
+                    error={errors.priority}
+                    errorAttempt={validationAttempt}
                     placeholder={`留空自动分配 P${getNextEndpointPriority(existingEndpoints, formData.channel, selectedCredentialGroupID)}`}
                     help={isEditMode ? '数字越小越优先；同分组优先级相同则交换。' : `留空分配 P${getNextEndpointPriority(existingEndpoints, formData.channel, selectedCredentialGroupID)}；数字越小越优先。`}
                   />
-                  {errors.priority && (
-                    <p className="text-xs text-rose-500 mt-1">{errors.priority}</p>
-                  )}
                 </div>
 
                 <FormInput
@@ -555,6 +584,8 @@ const EndpointForm = ({
                   step="1"
                   disabled={loading}
                   error={errors.timeoutSeconds}
+                  embedded={embedded}
+                  errorAttempt={validationAttempt}
                   placeholder="跟随全局设置"
                   help="留空或 0 跟随全局，正整数覆盖此端点。"
                 />

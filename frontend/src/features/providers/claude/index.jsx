@@ -27,12 +27,24 @@ import { EndpointDetailModal } from './components/EndpointDetailModal.jsx';
 import { CreateChannelModal } from './components/CreateChannelModal.jsx';
 import { ClaudeCredentialGroupFormModal } from './components/ClaudeCredentialGroupFormModal.jsx';
 import { ChannelCard } from './components/ChannelCard.jsx';
+import ResourceSetupWizard from '@/features/providers/shared/ResourceSetupWizard.jsx';
 
 // ============================================
 // Channels 页面
 // ============================================
 
 const EMPTY_CHANNELS = [];
+
+const CREDENTIAL_GROUP_SETUP_STEPS = [
+  { section: 'basic', label: '凭证信息', title: '配置凭证分组', description: '设置分组名称、认证方式和访问凭证。' },
+  { section: 'model', label: '模型策略', title: '设置模型策略', description: '选择模型处理方式，并按需配置映射与支持范围。' },
+  { section: 'billing', label: '成本倍率', title: '设置成本倍率', description: '配置计费倍率与每日成本限额，可保留默认值。' }
+];
+
+const ENDPOINT_SETUP_STEPS = [
+  { section: 'basic', label: '基本信息', title: '配置端点信息', description: '选择归属分组，并填写端点名称和上游地址。' },
+  { section: 'routing', label: '请求设置', title: '调整请求设置', description: '设置端点优先级、故障转移和请求超时。' }
+];
 
 const ChannelsPage = ({ clientVersion, onViewRequests }) => {
   const toast = useToast();
@@ -769,6 +781,14 @@ const ChannelsPage = ({ clientVersion, onViewRequests }) => {
     setShowForm(true);
   };
 
+  const closeEndpointForm = () => {
+    setShowForm(false);
+    setEditingEndpoint(null);
+    setDefaultChannel('');
+    setDefaultCredentialGroupId(0);
+    setLockChannel(false);
+  };
+
   // 删除端点
   const handleDelete = (endpoint) => {
     setDeleteTarget(endpoint);
@@ -1042,24 +1062,47 @@ const ChannelsPage = ({ clientVersion, onViewRequests }) => {
 
       {/* 端点表单弹窗 */}
       {showForm && (
-        <EndpointForm
-          endpoint={editingEndpoint}
-          channels={channelOptions}
-          existingEndpoints={isSqliteMode ? storageEndpoints : []}
-          credentialGroupsByChannel={credentialGroupsByChannel}
-          defaultChannel={defaultChannel}
-          defaultCredentialGroupId={defaultCredentialGroupId}
-          lockChannel={lockChannel}
-          onSave={handleSave}
-          onCancel={() => {
-            setShowForm(false);
-            setEditingEndpoint(null);
-            setDefaultChannel('');
-            setDefaultCredentialGroupId(0);
-            setLockChannel(false);
-          }}
-          loading={formLoading}
-        />
+        editingEndpoint ? (
+          <EndpointForm
+            endpoint={editingEndpoint}
+            channels={channelOptions}
+            existingEndpoints={isSqliteMode ? storageEndpoints : []}
+            credentialGroupsByChannel={credentialGroupsByChannel}
+            defaultChannel={defaultChannel}
+            defaultCredentialGroupId={defaultCredentialGroupId}
+            lockChannel={lockChannel}
+            onSave={handleSave}
+            onCancel={closeEndpointForm}
+            loading={formLoading}
+          />
+        ) : (
+          <ResourceSetupWizard
+            provider="claude"
+            caption="添加 Claude 端点"
+            ariaLabel="添加 Claude 端点"
+            steps={ENDPOINT_SETUP_STEPS}
+            completeLabel="创建端点"
+            loading={formLoading}
+            onCancel={closeEndpointForm}
+            renderForm={({ formId, section, advance }) => (
+              <EndpointForm
+                channels={channelOptions}
+                existingEndpoints={isSqliteMode ? storageEndpoints : []}
+                credentialGroupsByChannel={credentialGroupsByChannel}
+                defaultChannel={defaultChannel}
+                defaultCredentialGroupId={defaultCredentialGroupId}
+                lockChannel={lockChannel}
+                embedded
+                formId={formId}
+                setupSection={section}
+                onBasicReady={advance}
+                onSave={handleSave}
+                onCancel={closeEndpointForm}
+                loading={formLoading}
+              />
+            )}
+          />
+        )
       )}
 
       {showCreateChannel && isSqliteMode && (
@@ -1087,18 +1130,49 @@ const ChannelsPage = ({ clientVersion, onViewRequests }) => {
       )}
 
       {showCredentialGroupForm && isSqliteMode && (
-        <ClaudeCredentialGroupFormModal
-          open
-          mode={credentialGroupFormMode}
-          channelName={credentialGroupFormChannel}
-          group={editingCredentialGroup}
-          loading={credentialGroupFormLoading}
-          serverError={credentialGroupFormError}
-          endpointCopyOptions={credentialGroupEndpointCopyOptions}
-          channels={channelsMeta}
-          onClose={closeCredentialGroupForm}
-          onSubmit={handleSaveCredentialGroup}
-        />
+        credentialGroupFormMode === 'create' ? (
+          <ResourceSetupWizard
+            provider="claude"
+            caption="添加 Claude 凭证分组"
+            ariaLabel="添加 Claude 凭证分组"
+            steps={CREDENTIAL_GROUP_SETUP_STEPS}
+            completeLabel="添加分组"
+            loading={credentialGroupFormLoading}
+            onCancel={closeCredentialGroupForm}
+            renderForm={({ formId, section, advance, onFormStepChange }) => (
+              <ClaudeCredentialGroupFormModal
+                open
+                mode="create"
+                channelName={credentialGroupFormChannel}
+                loading={credentialGroupFormLoading}
+                serverError={credentialGroupFormError}
+                endpointCopyOptions={credentialGroupEndpointCopyOptions}
+                channels={channelsMeta}
+                embedded
+                formId={formId}
+                setupSection={section}
+                onCredentialsReady={advance}
+                onModelReady={advance}
+                onFormStepChange={onFormStepChange}
+                onClose={closeCredentialGroupForm}
+                onSubmit={handleSaveCredentialGroup}
+              />
+            )}
+          />
+        ) : (
+          <ClaudeCredentialGroupFormModal
+            open
+            mode={credentialGroupFormMode}
+            channelName={credentialGroupFormChannel}
+            group={editingCredentialGroup}
+            loading={credentialGroupFormLoading}
+            serverError={credentialGroupFormError}
+            endpointCopyOptions={credentialGroupEndpointCopyOptions}
+            channels={channelsMeta}
+            onClose={closeCredentialGroupForm}
+            onSubmit={handleSaveCredentialGroup}
+          />
+        )
       )}
 
 	  {selectedCredentialGroupDetail?.group && (

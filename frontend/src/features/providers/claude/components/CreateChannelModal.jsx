@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import { Button, Tooltip } from '@/shared/ui/index.js';
 import { renderModalPortal } from '@/shared/ui/modalPortal.js';
+import FieldErrorBubble from '@/features/providers/shared/FieldErrorBubble.jsx';
 
 // ============================================
 // 新建渠道弹窗（SQLite 模式）
@@ -16,12 +17,14 @@ const CreateChannelModal = ({
   mode = 'create',
   initialValue = null,
   embedded = false,
-  formId
+  formId,
+  existingChannels = []
 }) => {
   const isEdit = mode === 'edit';
   const [name, setName] = useState(() => (isEdit ? (initialValue?.name || '') : ''));
   const [website, setWebsite] = useState(() => (isEdit ? (initialValue?.website || '') : ''));
-  const [error, setError] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [errorAttempt, setErrorAttempt] = useState(0);
 
   if (!open) return null;
 
@@ -53,10 +56,16 @@ const CreateChannelModal = ({
             e.preventDefault();
             const trimmedName = name.trim();
             if (!trimmedName) {
-              setError('请输入渠道名称');
+              setNameError('请输入渠道名称');
+              setErrorAttempt((attempt) => attempt + 1);
               return;
             }
-            setError('');
+            if (!isEdit && existingChannels.some((channel) => channel.name === trimmedName)) {
+              setNameError('渠道名称已存在');
+              setErrorAttempt((attempt) => attempt + 1);
+              return;
+            }
+            setNameError('');
             onSubmit?.({
               name: trimmedName,
               website: website.trim(),
@@ -70,9 +79,9 @@ const CreateChannelModal = ({
           autoComplete="off"
         >
           <div className={`flex-1 overflow-y-auto p-6 ${embedded ? 'channel-setup-fields' : ''}`}>
-            {(error || serverError) && (
+            {((!embedded && nameError) || serverError) && (
               <div role="alert" className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 text-sm">
-                {error || serverError}
+                {serverError || nameError}
               </div>
             )}
 
@@ -81,18 +90,25 @@ const CreateChannelModal = ({
               <label className="block text-sm font-medium text-slate-700">
                 渠道名称 <span className="text-rose-500">*</span>
               </label>
-              <input
-                aria-label="渠道名称"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="例如：official / backup / openai"
-                autoComplete="off"
-                data-form-type="other"
-                className={`mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 ${
-                  isEdit ? 'disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed' : ''
-                }`}
-                disabled={loading || isEdit}
-              />
+              <FieldErrorBubble error={embedded ? nameError : undefined} attempt={errorAttempt}>
+                <input
+                  aria-label="渠道名称"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (!embedded) setNameError('');
+                  }}
+                  placeholder="例如：official / backup / openai"
+                  autoComplete="off"
+                  data-form-type="other"
+                  aria-invalid={nameError ? 'true' : undefined}
+                  className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 ${nameError ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:ring-indigo-500/20 focus:border-indigo-500'} ${
+                    isEdit ? 'disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed' : ''
+                  }`}
+                  disabled={loading || isEdit}
+                />
+              </FieldErrorBubble>
+              {!embedded && nameError && <p role="alert" className="mt-1 text-xs text-rose-500">{nameError}</p>}
               {isEdit && (
                 <p className="text-xs text-slate-400 mt-1">渠道名称用于关联端点，不支持修改</p>
               )}

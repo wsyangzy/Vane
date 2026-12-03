@@ -4,13 +4,15 @@ import { Button, Input, Tooltip } from '@/shared/ui/index.js';
 import { renderModalPortal } from '@/shared/ui/modalPortal.js';
 import { isWailsEnvironment } from '@/services/wails/index.js';
 import { buildInitialChannelForm } from '../model.js';
+import FieldErrorBubble from '@/features/providers/shared/FieldErrorBubble.jsx';
 
 // ============================================================================
 // 渠道编辑弹窗（凭证分组在渠道卡片中独立维护）
 // ============================================================================
-const ChannelFormModal = ({ mode, channel, channelFailoverEnabled, loading, serverError, onCancel, onSave, embedded = false, formId }) => {
+const ChannelFormModal = ({ mode, channel, channelFailoverEnabled, loading, serverError, onCancel, onSave, embedded = false, formId, existingChannels = [] }) => {
   const [formData, setFormData] = useState(() => buildInitialChannelForm(channel));
-  const [fieldError, setFieldError] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [errorAttempt, setErrorAttempt] = useState(0);
   const isWails = isWailsEnvironment();
   const isEdit = mode === 'edit';
   const modalTopPadding = isWails ? 48 : 16;
@@ -19,9 +21,7 @@ const ChannelFormModal = ({ mode, channel, channelFailoverEnabled, loading, serv
 
   const updateField = (key, value) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
-    if (fieldError) {
-      setFieldError('');
-    }
+    if (key === 'name' && !embedded) setNameError('');
   };
 
   const handleSubmit = async (event) => {
@@ -29,9 +29,16 @@ const ChannelFormModal = ({ mode, channel, channelFailoverEnabled, loading, serv
 
     const name = formData.name.trim();
     if (!name) {
-      setFieldError('请填写渠道名');
+      setNameError('请填写渠道名');
+      setErrorAttempt((attempt) => attempt + 1);
       return;
     }
+    if (!isEdit && existingChannels.some((item) => item.name === name)) {
+      setNameError('渠道名称已存在');
+      setErrorAttempt((attempt) => attempt + 1);
+      return;
+    }
+    setNameError('');
 
     const payload = {
       name,
@@ -81,21 +88,28 @@ const ChannelFormModal = ({ mode, channel, channelFailoverEnabled, loading, serv
 
         <form id={formId} className="flex min-h-0 flex-1 flex-col overflow-hidden" onSubmit={handleSubmit} autoComplete="off">
           <div className={`space-y-3.5 overflow-y-auto px-6 py-5 ${embedded ? 'channel-setup-fields' : ''}`}>
-            {(fieldError || serverError) && (
+            {((!embedded && nameError) || serverError) && (
               <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                {fieldError || serverError}
+                {serverError || nameError}
               </div>
             )}
 
             <div className="grid grid-cols-2 gap-4">
-              <Input
-                label="渠道名"
-                aria-label="渠道名"
-                value={formData.name}
-                onChange={(event) => updateField('name', event.target.value)}
-                placeholder="例如：主渠道"
-                autoFocus
-              />
+              <div>
+                <FieldErrorBubble error={embedded ? nameError : undefined} attempt={errorAttempt}>
+                  <Input
+                    label="渠道名"
+                    aria-label="渠道名"
+                    value={formData.name}
+                    onChange={(event) => updateField('name', event.target.value)}
+                    placeholder="例如：主渠道"
+                    autoFocus
+                    aria-invalid={nameError ? 'true' : undefined}
+                    className={nameError ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : ''}
+                  />
+                </FieldErrorBubble>
+                {!embedded && nameError && <p role="alert" className="mt-1 text-xs text-rose-500">{nameError}</p>}
+              </div>
               <Input
                 label="官网地址（可选）"
                 aria-label="官网地址"

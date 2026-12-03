@@ -28,8 +28,7 @@ export default function ChannelSetupWizard({ channels, loading, serverError, onC
   };
   return <ChannelSetupDialog provider="codex" step={step} furthestStep={furthestStep} onStepChange={navigate} onNext={next} onDraftChange={cancelPendingNavigation} onClose={onCancel} onComplete={save}
     loading={loading} error={error || (step === 4 ? serverError : '')} formId={formId} panels={[
-      { steps: [0], content: <ChannelFormModal key="channel" mode="create" embedded formId={`${id}-0`} loading={loading} onSave={payload => {
-        if (channels.some(item => item.name === payload.name)) { setError('渠道名称已存在'); return; }
+      { steps: [0], content: <ChannelFormModal key="channel" mode="create" embedded formId={`${id}-0`} loading={loading} existingChannels={channels} onSave={payload => {
         setChannel(payload); advance();
       }} /> },
       { steps: [1, 2], content: channel && <CredentialGroupFormModal key="group" mode="create" embedded formId={`${id}-1`} channel={draftChannel} group={initialGroup} continueToEndpoint loading={loading}

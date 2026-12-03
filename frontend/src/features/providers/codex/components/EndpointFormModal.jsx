@@ -8,12 +8,14 @@ import { formatMultiplierExpression } from '@/shared/lib/multiplier.js';
 import { CODEX_ENDPOINT_FORM_TABS, getNextCodexEndpointPriority, BILLING_OUTPUT_TOKEN_SOURCE_OPTIONS, formatEndpointTimeoutInputValue, parseEndpointTimeoutPayload, parseEndpointPriorityPayload } from '../model.js';
 import { EndpointToggleTile } from './EndpointToggleTile.jsx';
 import EndpointPathPolicy from './EndpointPathPolicy.jsx';
+import FieldErrorBubble from '@/features/providers/shared/FieldErrorBubble.jsx';
 
-const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSetup = false, loading, serverError, onCancel, onSave, embedded = false, formId, pathStrategyOverride }) => {
+const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSetup = false, loading, serverError, onCancel, onSave, embedded = false, formId, pathStrategyOverride, setupSection, onSectionReady, onCredentialGroupChange }) => {
   const [name, setName] = useState(endpoint?.name || '');
   const [baseURL, setBaseURL] = useState(endpoint?.baseURL || endpoint?.base_url || '');
   const [pathStrategy, setPathStrategy] = useState(endpoint?.pathStrategy || endpoint?.path_strategy || (mode === 'edit' ? 'legacy' : 'v1'));
-  const [activeTab, setActiveTab] = useState('basic');
+  const [storedActiveTab, setActiveTab] = useState('basic');
+  const activeTab = setupSection || storedActiveTab;
   const credentialGroups = channel?.credentialGroups || [];
   const defaultCredentialGroup =
     credentialGroups.find((group) => group.isDefault || group.is_default) || credentialGroups[0] || null;
@@ -41,7 +43,8 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
   const [timeoutSeconds, setTimeoutSeconds] = useState(formatEndpointTimeoutInputValue(endpoint?.timeoutSeconds ?? endpoint?.timeout_seconds ?? 0));
   const failoverEnabled = endpoint?.failoverEnabled !== false;
   const [skipHealthCheck, setSkipHealthCheck] = useState(Boolean(endpoint?.skipHealthCheck || endpoint?.skip_health_check));
-  const [fieldError, setFieldError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [fieldErrorAttempt, setFieldErrorAttempt] = useState(0);
   const isWails = isWailsEnvironment();
   const modalTopPadding = isWails ? 48 : 16;
   const modalBottomPadding = 16;
@@ -57,37 +60,64 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
   const groupBillingSource = selectedCredentialGroup?.billingOutputTokenSource || 'output_tokens';
   const groupBillingLabel = BILLING_OUTPUT_TOKEN_SOURCE_OPTIONS.find((option) => option.value === groupBillingSource)?.label || groupBillingSource;
 
+  const setEndpointFieldError = (field, message) => {
+    setFieldErrors({ [field]: message });
+    setFieldErrorAttempt((attempt) => attempt + 1);
+  };
+
+  const clearEndpointFieldError = (field) => {
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const validateBasic = (trimmedName, trimmedURL) => {
+    if (!trimmedName) {
+      setActiveTab('basic');
+      setEndpointFieldError('name', '端点名称不能为空');
+      return false;
+    }
+    clearEndpointFieldError('name');
+    if (!trimmedURL) {
+      setActiveTab('basic');
+      setEndpointFieldError('baseURL', 'base_url 不能为空');
+      return false;
+    }
+    if (!/^https?:\/\//i.test(trimmedURL)) {
+      setActiveTab('basic');
+      setEndpointFieldError('baseURL', 'base_url 必须以 http:// 或 https:// 开头');
+      return false;
+    }
+    clearEndpointFieldError('baseURL');
+    return true;
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     const trimmedName = name.trim();
     const trimmed = subscriptionGroup ? 'https://chatgpt.com/backend-api/codex' : baseURL.trim();
-    if (!trimmedName) {
-      setActiveTab('basic');
-      setFieldError('端点名称不能为空');
-      return;
-    }
-    if (!trimmed) {
-      setActiveTab('basic');
-      setFieldError('base_url 不能为空');
-      return;
-    }
-    if (!/^https?:\/\//i.test(trimmed)) {
-      setActiveTab('basic');
-      setFieldError('base_url 必须以 http:// 或 https:// 开头');
+    if (!validateBasic(trimmedName, trimmed)) return;
+    if (setupSection === 'basic' || setupSection === 'path') {
+      onSectionReady?.();
       return;
     }
     const priorityResult = parseEndpointPriorityPayload(priority);
     if (priorityResult.error) {
       setActiveTab('routing');
-      setFieldError(priorityResult.error);
+      setEndpointFieldError('priority', priorityResult.error);
       return;
     }
+    clearEndpointFieldError('priority');
     const timeoutResult = parseEndpointTimeoutPayload(timeoutSeconds);
     if (timeoutResult.error) {
       setActiveTab('routing');
-      setFieldError(timeoutResult.error);
+      setEndpointFieldError('timeoutSeconds', timeoutResult.error);
       return;
     }
+    clearEndpointFieldError('timeoutSeconds');
     await onSave?.({
       name: trimmedName,
       baseURL: trimmed,
@@ -126,7 +156,7 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
         </div>}
 
         <form id={formId} className="flex min-h-0 flex-1 flex-col overflow-hidden" onSubmit={handleSubmit} autoComplete="off">
-          <div className="flex-shrink-0 border-b border-slate-100 bg-slate-50/70 px-6 py-3">
+          {!setupSection && <div className="flex-shrink-0 border-b border-slate-100 bg-slate-50/70 px-6 py-3">
             <SegmentedTabs
               tabs={subscriptionGroup || embedded ? CODEX_ENDPOINT_FORM_TABS : [...CODEX_ENDPOINT_FORM_TABS, { key: 'path', label: '接口路径' }]}
               activeTab={activeTab}
@@ -135,11 +165,11 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
               className={subscriptionGroup || embedded ? 'grid-cols-2' : 'grid-cols-3'}
               buttonPaddingClass="px-2 sm:px-3"
             />
-          </div>
+          </div>}
           <div className={`space-y-4 overflow-y-auto px-6 py-6 ${embedded ? 'channel-setup-fields' : ''}`}>
-            {(fieldError || serverError) && (
+            {((!embedded && Object.values(fieldErrors).some(Boolean)) || serverError) && (
               <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                {fieldError || serverError}
+                {serverError || Object.values(fieldErrors).find(Boolean)}
               </div>
             )}
 
@@ -194,6 +224,7 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
                       onChange={(value) => {
                         const nextCredentialGroupId = Number(value) || 0;
                         setCredentialGroupId(nextCredentialGroupId);
+                        onCredentialGroupChange?.(nextCredentialGroupId);
                         if (isEdit) {
                           if (nextCredentialGroupId !== Number(initialCredentialGroupId || 0)) {
                             setPriority(String(getNextCodexEndpointPriority(channel, nextCredentialGroupId)));
@@ -201,7 +232,7 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
                             setPriority(String(endpoint?.priority ?? getNextCodexEndpointPriority(channel, nextCredentialGroupId)));
                           }
                         }
-                        if (fieldError) setFieldError('');
+                        clearEndpointFieldError('priority');
                       }}
                       disabled={loading || credentialGroupOptions.length === 0}
                       size="md"
@@ -217,17 +248,20 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
                     <label className="mb-1.5 block text-sm font-medium text-slate-700">
                       端点名称 <span className="text-rose-500">*</span>
                     </label>
+                    <FieldErrorBubble error={embedded ? fieldErrors.name : undefined} attempt={fieldErrorAttempt}>
                     <input
                       type="text"
                       autoFocus
                       value={name}
                       onChange={(event) => {
                         setName(event.target.value);
-                        if (fieldError) setFieldError('');
+                        if (!embedded) clearEndpointFieldError('name');
                       }}
                       placeholder="e.g. api-primary"
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                      aria-invalid={fieldErrors.name ? 'true' : undefined}
+                      className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 ${fieldErrors.name ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20'}`}
                     />
+                    </FieldErrorBubble>
                     <p className="mt-1 text-xs text-slate-400">同一凭证分组下端点名称唯一，仅作 UI 标识</p>
                   </div>
 
@@ -235,17 +269,20 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
                     <label className="mb-1.5 block text-sm font-medium text-slate-700">
                       URL <span className="text-rose-500">*</span>
                     </label>
+                    <FieldErrorBubble error={embedded ? fieldErrors.baseURL : undefined} attempt={fieldErrorAttempt}>
                     <input
                       type="text"
                       value={subscriptionGroup ? 'https://chatgpt.com/backend-api/codex' : baseURL}
                       disabled={loading || subscriptionGroup}
                       onChange={(event) => {
                         setBaseURL(event.target.value);
-                        if (fieldError) setFieldError('');
+                        if (!embedded) clearEndpointFieldError('baseURL');
                       }}
                       placeholder="https://api.example.com"
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                      aria-invalid={fieldErrors.baseURL ? 'true' : undefined}
+                      className={`w-full rounded-lg border px-3 py-2 font-mono text-sm focus:outline-none focus:ring-2 ${fieldErrors.baseURL ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20'}`}
                     />
+                    </FieldErrorBubble>
                     <p className="mt-1 text-xs text-slate-400">
                       {subscriptionGroup ? '订阅端点固定连接官方 Codex 服务，凭证来源在分组中配置' : '端点只保存线路信息；API Key 与计费倍率来自上方凭证分组'}
                     </p>
@@ -265,18 +302,21 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                       <label className="mb-1.5 block text-sm font-medium text-slate-700">优先级</label>
+                      <FieldErrorBubble error={embedded ? fieldErrors.priority : undefined} attempt={fieldErrorAttempt}>
                       <input
                         type="number"
                         min="0"
                         value={priority}
                         onChange={(event) => {
                           setPriority(event.target.value);
-                          if (fieldError) setFieldError('');
+                          if (!embedded) clearEndpointFieldError('priority');
                         }}
                         disabled={loading}
-                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+                        aria-invalid={fieldErrors.priority ? 'true' : undefined}
+                        className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 ${fieldErrors.priority ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20'}`}
                         placeholder={isEdit ? '0 = 最高优先级' : `留空自动分配 P${getNextCodexEndpointPriority(channel, selectedCredentialGroupId)}`}
                       />
+                      </FieldErrorBubble>
                       <p className="mt-1 text-xs text-slate-400">
                         {isEdit ? '数字越小越优先；同分组优先级相同则交换。' : `留空分配 P${getNextCodexEndpointPriority(channel, selectedCredentialGroupId)}；数字越小越优先。`}
                       </p>
@@ -284,6 +324,7 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
 
                     <div>
                       <label className="mb-1.5 block text-sm font-medium text-slate-700">非流式超时（秒）</label>
+                      <FieldErrorBubble error={embedded ? fieldErrors.timeoutSeconds : undefined} attempt={fieldErrorAttempt}>
                       <input
                         type="number"
                         min="0"
@@ -291,12 +332,14 @@ const EndpointFormModal = ({ mode, channel, endpoint, credentialGroup, initialSe
                         value={timeoutSeconds}
                         onChange={(event) => {
                           setTimeoutSeconds(event.target.value);
-                          if (fieldError) setFieldError('');
+                          if (!embedded) clearEndpointFieldError('timeoutSeconds');
                         }}
                         disabled={loading}
-                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+                        aria-invalid={fieldErrors.timeoutSeconds ? 'true' : undefined}
+                        className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 ${fieldErrors.timeoutSeconds ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20'}`}
                         placeholder="跟随全局设置"
                       />
+                      </FieldErrorBubble>
                       <p className="mt-1 text-xs leading-5 text-slate-500">留空或 0 跟随全局，正整数覆盖此端点。</p>
                     </div>
                   </div>

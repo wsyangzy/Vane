@@ -9,6 +9,7 @@ import { validateSubscription } from '../utils/subscription.js';
 import ModelMultiplierEditor from '@/features/providers/shared/billing/ModelMultiplierEditor.jsx';
 import EndpointCopyNameEditorStep, { EndpointCopySourcePicker } from '@/features/providers/shared/endpoints/EndpointCopyNameEditorStep.jsx';
 import { buildModelMappingPayload } from '@/features/providers/shared/routing/modelMapping.js';
+import FieldErrorBubble from '@/features/providers/shared/FieldErrorBubble.jsx';
 import { MULTIPLIER_EXPRESSION_HELP, parseModelMultiplierRows } from '@/features/providers/shared/billing/modelMultiplierRows.js';
 import MultiplierSettingsModal from '@/features/providers/shared/billing/MultiplierSettingsModal.jsx';
 import { CREDENTIAL_GROUP_FORM_TABS, CREDENTIAL_GROUP_CREATE_FORM_TABS, CLAUDE_CREDENTIAL_SECRET_TABS, getInitialClaudeCredentialSecretType, STANDARD_CREDENTIAL_GROUP_MULTIPLIER_FIELDS, buildInitialClaudeCredentialGroupForm, validateClaudeCredentialGroupMultipliers } from '../model.js';
@@ -27,7 +28,9 @@ const ClaudeCredentialGroupFormModal = ({
   embedded = false,
   formId,
   setupSection,
-  onCredentialsReady
+  onCredentialsReady,
+  onModelReady,
+  onFormStepChange
 }) => {
   const isEdit = mode === 'edit';
   const [formData, setFormData] = useState(() => buildInitialClaudeCredentialGroupForm(group, channelName));
@@ -35,6 +38,8 @@ const ClaudeCredentialGroupFormModal = ({
   const activeTab = setupSection || storedActiveTab;
   const [standardMultiplierSettingsOpen, setStandardMultiplierSettingsOpen] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [fieldErrorAttempt, setFieldErrorAttempt] = useState(0);
   const [showToken, setShowToken] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
   const [credentialSecretType, setCredentialSecretType] = useState(() => getInitialClaudeCredentialSecretType(group));
@@ -54,8 +59,28 @@ const ClaudeCredentialGroupFormModal = ({
 
   if (!open) return null;
 
+  const setFieldError = (field, message) => {
+    setFieldErrors({ [field]: message });
+    setFieldErrorAttempt((attempt) => attempt + 1);
+    setError('');
+  };
+
+  const clearFieldError = (field) => {
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  };
+
   const updateField = (key, value) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
+    if (!embedded) clearFieldError(key);
+    if (key === 'authMode') {
+      clearFieldError('token');
+      clearFieldError('apiKey');
+    }
     if (error) setError('');
   };
 
@@ -106,6 +131,8 @@ const ClaudeCredentialGroupFormModal = ({
 
   const updateCredentialSecretType = (nextType) => {
     setCredentialSecretType(nextType);
+    clearFieldError('token');
+    clearFieldError('apiKey');
     if (error) setError('');
   };
 
@@ -120,19 +147,19 @@ const ClaudeCredentialGroupFormModal = ({
     const apiKey = formData.authMode !== 'client_passthrough' && credentialSecretType === 'apiKey' ? formData.apiKey.trim() : '';
 
     if (!name) {
-      setError('分组名称不能为空');
+      setFieldError('name', '分组名称不能为空');
       setFormStep('details');
       setActiveTab('basic');
       return null;
     }
     if (formData.authMode !== 'client_passthrough' && credentialSecretType === 'token' && !token) {
-      setError('Token 不能为空');
+      setFieldError('token', 'Token 不能为空');
       setFormStep('details');
       setActiveTab('basic');
       return null;
     }
     if (formData.authMode !== 'client_passthrough' && credentialSecretType === 'apiKey' && !apiKey) {
-      setError('API Key 不能为空');
+      setFieldError('apiKey', 'API Key 不能为空');
       setFormStep('details');
       setActiveTab('basic');
       return null;
@@ -140,6 +167,9 @@ const ClaudeCredentialGroupFormModal = ({
 
     const subscriptionError = validateSubscription(formData);
     if (subscriptionError) { setError(subscriptionError); setFormStep('details'); setActiveTab('basic'); return null; }
+    clearFieldError('name');
+    clearFieldError('token');
+    clearFieldError('apiKey');
     return { name, token, apiKey };
   };
 
@@ -149,11 +179,12 @@ const ClaudeCredentialGroupFormModal = ({
 
 	const dailyCostLimitUSD = Number(formData.dailyCostLimitUSD);
 	if (!Number.isFinite(dailyCostLimitUSD) || dailyCostLimitUSD < 0) {
-	  setError('每日成本限额必须是大于或等于 0 的数字');
+	  setFieldError('dailyCostLimitUSD', '每日成本限额必须是大于或等于 0 的数字');
 	  setFormStep('details');
 	  setActiveTab('billing');
 	  return null;
 	}
+	clearFieldError('dailyCostLimitUSD');
 
     const multiplierError = validateClaudeCredentialGroupMultipliers(formData);
     if (multiplierError) {
@@ -187,6 +218,7 @@ const ClaudeCredentialGroupFormModal = ({
   const renderSecretInput = ({ label, field, placeholder, visible, setVisible }) => (
     <div>
       <label className="mb-1.5 block text-sm font-medium text-slate-700">{label}</label>
+      <FieldErrorBubble error={embedded ? fieldErrors[field] : undefined} attempt={fieldErrorAttempt}>
       <div className="relative">
         <input
           type={visible ? 'text' : 'password'}
@@ -195,7 +227,8 @@ const ClaudeCredentialGroupFormModal = ({
           placeholder={placeholder}
           autoComplete="new-password"
           data-form-type="other"
-          className="w-full rounded-lg border border-slate-200 px-3 py-2 pr-10 font-mono text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden [&::-webkit-credentials-auto-fill-button]:hidden"
+          aria-invalid={fieldErrors[field] ? 'true' : undefined}
+          className={`w-full rounded-lg border px-3 py-2 pr-10 font-mono text-sm focus:outline-none focus:ring-2 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden [&::-webkit-credentials-auto-fill-button]:hidden ${fieldErrors[field] ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20'}`}
           disabled={loading}
         />
         <Tooltip content={visible ? '隐藏' : '显示'} className="absolute right-2 top-1/2 -translate-y-1/2">
@@ -210,6 +243,8 @@ const ClaudeCredentialGroupFormModal = ({
           </button>
         </Tooltip>
       </div>
+      </FieldErrorBubble>
+      {!embedded && fieldErrors[field] && <p role="alert" className="mt-1 text-xs text-rose-500">{fieldErrors[field]}</p>}
     </div>
   );
 
@@ -229,6 +264,10 @@ const ClaudeCredentialGroupFormModal = ({
       if (validateCredentials()) { setError(''); onCredentialsReady?.(); }
       return;
     }
+    if (setupSection === 'model') {
+      onModelReady?.();
+      return;
+    }
     const payload = buildSubmitPayload();
     if (!payload) return;
     if (!isEdit && copyEndpointsEnabled && !selectedCopyOption?.value) {
@@ -240,6 +279,7 @@ const ClaudeCredentialGroupFormModal = ({
     if (!isEdit && selectedCopyOption?.value && selectedCopyOption.endpoints?.length > 0) {
       setCopyStepEndpoints(selectedCopyOption.endpoints);
       setFormStep('copyNames');
+      onFormStepChange?.(true);
       setError('');
       return;
     }
@@ -289,6 +329,7 @@ const ClaudeCredentialGroupFormModal = ({
               onCancel={onClose}
               onBack={() => {
                 setFormStep('details');
+                onFormStepChange?.(false);
                 setActiveTab('copy');
               }}
               onConfirm={handleConfirmCopyNames}
@@ -319,16 +360,20 @@ const ClaudeCredentialGroupFormModal = ({
                   <label className="mb-1.5 block text-sm font-medium text-slate-700">
                     分组名称 <span className="text-rose-500">*</span>
                   </label>
+                  <FieldErrorBubble error={embedded ? fieldErrors.name : undefined} attempt={fieldErrorAttempt}>
                   <input
                     value={formData.name}
                     onChange={(event) => updateField('name', event.target.value)}
                     placeholder="例如：主账号 / 高倍率组"
                     autoComplete="off"
                     data-form-type="other"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    aria-invalid={fieldErrors.name ? 'true' : undefined}
+                    className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 ${fieldErrors.name ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20'}`}
                     disabled={loading}
                     autoFocus
                   />
+                  </FieldErrorBubble>
+                  {!embedded && fieldErrors.name && <p role="alert" className="mt-1 text-xs text-rose-500">{fieldErrors.name}</p>}
                 </div>
 
                 <div className="space-y-2">
@@ -406,6 +451,12 @@ const ClaudeCredentialGroupFormModal = ({
                         </div>
                       </button>
                     )}
+                  </div>
+                )}
+                {setupSection === 'basic' && canCopyEndpoints && copyEndpointsEnabled && (
+                  <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                    <div className="mb-2 text-xs font-medium text-slate-600">选择复制来源</div>
+                    <EndpointCopySourcePicker options={copyChoices} value={formData.copyEndpointsFromGroupId || ''} onChange={updateCopySource} disabled={loading} />
                   </div>
                 )}
               </div>
@@ -507,15 +558,19 @@ const ClaudeCredentialGroupFormModal = ({
               <div className="space-y-4">
 				<div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
 				  <label className="mb-1.5 block text-sm font-medium text-slate-700">每日成本限额（USD）</label>
+				  <FieldErrorBubble error={embedded ? fieldErrors.dailyCostLimitUSD : undefined} attempt={fieldErrorAttempt}>
 				  <input
 					type="number"
 					min="0"
 					step="0.01"
 					value={formData.dailyCostLimitUSD}
 					onChange={(event) => updateField('dailyCostLimitUSD', event.target.value)}
-					className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+					aria-invalid={fieldErrors.dailyCostLimitUSD ? 'true' : undefined}
+					className={`w-full rounded-lg border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 ${fieldErrors.dailyCostLimitUSD ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20'}`}
 					disabled={loading}
 				  />
+				  </FieldErrorBubble>
+				  {!embedded && fieldErrors.dailyCostLimitUSD && <p role="alert" className="mt-1 text-xs text-rose-500">{fieldErrors.dailyCostLimitUSD}</p>}
 				  <p className="mt-1 text-xs text-slate-500">0 表示不限额；达到限额后自动切换到其他凭证分组。</p>
 				</div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
