@@ -104,12 +104,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 	if h.manager != nil && !isCodexSearchRequest(r) {
 		if pool := h.manager.PoolRuntime(); pool != nil {
+			profileRuntime := pool.ProfileRuntime()
 			var rejection *routing.LocalRejection
-			r, rejection = pool.ProfileRuntime().AdmitLocalRequest(r, body)
+			r, rejection = profileRuntime.AdmitLocalRequest(r, body)
 			if rejection != nil {
 				rejection.Write(w)
 				return
 			}
+			defer profileRuntime.ReleaseLocalRequest(r.Context())
 		}
 	}
 	originalBody := append([]byte(nil), body...)

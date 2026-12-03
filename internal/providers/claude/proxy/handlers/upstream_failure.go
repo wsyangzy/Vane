@@ -37,6 +37,9 @@ func claudeStructuredFailure(status int, code, kind, message string) (routing.Fa
 	if status == http.StatusPaymentRequired || code == "accessdenied" && strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(message), "."), "Current user is in debt") {
 		return routing.Failure{Scope: routing.ScopeCredential, Reason: "balance_exhausted"}, true
 	}
+	if strings.Contains(strings.ToLower(message), "not enough quota to pre-consume") {
+		return routing.Failure{Scope: routing.ScopeCredential, Reason: "balance_exhausted"}, true
+	}
 	for _, identifier := range []string{code, kind} {
 		switch identifier {
 		case "invalid_api_key", "invalid_access_token", "invalid_token", "authentication_error":

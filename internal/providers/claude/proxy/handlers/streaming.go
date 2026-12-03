@@ -374,7 +374,7 @@ func (sh *StreamingHandler) executeStreamingWithRetry(ctx context.Context, w htt
 				sh.writeStreamingTerminalFailure(w, r, lifecycleManager, stringSetKeys(triedEndpoints), lastErr, retryBudgetStopReason(route, lifecycleManager), http.StatusGatewayTimeout, route)
 				return
 			}
-			attemptCtx, admission, admitErr := sh.forwarder.admitSubscription(ctx, ep, route.candidate(sh.forwarder, ep, bodyBytes).Model)
+			attemptCtx, admission, admitErr := sh.forwarder.admitSubscription(route.profileStageContext(ctx), ep, route.candidate(sh.forwarder, ep, bodyBytes).Model)
 			if admitErr != nil {
 				recordAdmissionSkip(lifecycleManager, admitErr)
 				if lastErr == nil {

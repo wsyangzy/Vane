@@ -541,16 +541,18 @@ func TestClaudeUnsentHealthCooldownStopsIdenticalRetriesUntilRecovery(t *testing
 		return c
 	}})
 	seq := 0
-	call := func() *httptest.ResponseRecorder {
+	call := func(prompt string) *httptest.ResponseRecorder {
 		seq++
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":"test","max_tokens":16,"messages":[]}`))
+		body := fmt.Sprintf(`{"model":"test","max_tokens":16,"messages":[{"role":"user","content":%q}]}`, prompt)
+		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
+		req.Header.Set("X-Session-Id", "cooldown-session")
 		req = req.WithContext(context.WithValue(req.Context(), "conn_id", fmt.Sprintf("cooldown-%d", seq)))
 		h.ServeHTTP(rec, req)
 		return rec
 	}
 	for i := 0; i < 3; i++ {
-		if rec := call(); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" || !strings.Contains(rec.Body.String(), "route_unavailable") {
+		if rec := call(fmt.Sprintf("changed prompt %d", i)); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" || !strings.Contains(rec.Body.String(), "route_unavailable") {
 			t.Fatalf("cooldown response: %d %s", rec.Code, rec.Body.String())
 		}
 	}
@@ -559,7 +561,7 @@ func TestClaudeUnsentHealthCooldownStopsIdenticalRetriesUntilRecovery(t *testing
 		t.Fatalf("cooldown retries escaped: rows=%d sends=%d err=%v", len(rows), sends, err)
 	}
 	blocked = false
-	if rec := call(); rec.Code != 200 || sends != 1 {
+	if rec := call("recovered prompt"); rec.Code != 200 || sends != 1 {
 		t.Fatalf("recovery stayed blocked: %d %s", rec.Code, rec.Body.String())
 	}
 }

@@ -311,7 +311,7 @@ func (rh *RegularHandler) HandleRegularRequestUnifiedWithRetry(ctx context.Conte
 					rh.writeRegularTerminalFailure(w, r, lifecycleManager, stringSetKeys(triedEndpoints), lastErr, retryBudgetStopReason(route, lifecycleManager), http.StatusGatewayTimeout, route)
 					return
 				}
-				attemptCtx, admission, admitErr := rh.forwarder.admitSubscription(ctx, ep, route.candidate(rh.forwarder, ep, bodyBytes).Model)
+				attemptCtx, admission, admitErr := rh.forwarder.admitSubscription(route.profileStageContext(ctx), ep, route.candidate(rh.forwarder, ep, bodyBytes).Model)
 				if admitErr != nil {
 					lastAdmissionErr = admitErr
 					recordAdmissionSkip(lifecycleManager, admitErr)

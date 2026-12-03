@@ -143,14 +143,17 @@ type profileAffinity struct {
 }
 
 type ProfileRuntime struct {
-	localFailures   map[[32]byte]localFailure
-	resourceHash    [32]byte
-	mu              sync.Mutex
-	config          RuntimeConfig
-	healthEndpoints map[string]struct{}
-	scheduler       *Scheduler
-	affinity        map[string]profileAffinity
-	now             func() time.Time
+	localFailures      map[[32]byte]localFailure
+	localScopeFailures map[[32]byte]localFailure
+	localAdmissions    map[[32]byte]localAdmission
+	localAdmissionSeq  uint64
+	resourceHash       [32]byte
+	mu                 sync.Mutex
+	config             RuntimeConfig
+	healthEndpoints    map[string]struct{}
+	scheduler          *Scheduler
+	affinity           map[string]profileAffinity
+	now                func() time.Time
 }
 
 var dispatchRequestSequence atomic.Uint64

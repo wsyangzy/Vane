@@ -19,6 +19,7 @@ import (
 
 type profileHeadersKey struct{}
 type profileAttemptKey struct{}
+type profileStageCandidateKey struct{}
 type profileHealthKey struct{}
 type profileBillingExemptKey struct{}
 type profileHealth struct {
@@ -136,12 +137,23 @@ func profileCandidate(ctx context.Context, channel, group int64, endpointID, mod
 	if plan == nil || plan.Preview || plan.Error != "" || plan.Profile.Provider != "claude" {
 		return routing.DispatchCandidate{}, false
 	}
+	stage, _ := ctx.Value(profileStageCandidateKey{}).(*routing.DispatchCandidate)
 	for _, c := range plan.EligibleCandidates {
+		if stage != nil && c.Identity() != stage.Identity() {
+			continue
+		}
 		if c.Provider == "claude" && c.ChannelID == channel && c.GroupID == group && c.EndpointID == endpointID && c.Identity().Model == model {
 			return c, true
 		}
 	}
 	return routing.DispatchCandidate{}, false
+}
+
+func (run *routeRun) profileStageContext(ctx context.Context) context.Context {
+	if stage := run.current(); stage != nil && stage.candidate != nil {
+		return context.WithValue(ctx, profileStageCandidateKey{}, stage.candidate)
+	}
+	return ctx
 }
 
 func (f *Forwarder) profileCandidateCurrent(candidate routing.DispatchCandidate, ep *endpoint.Endpoint) bool {
