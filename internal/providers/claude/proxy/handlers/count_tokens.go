@@ -16,8 +16,8 @@ import (
 	"github.com/wsyangzy/Vane/internal/tracking"
 )
 
-// CountTokensHandler handles client count requests. The global switch also
-// applies to subscription and pool callers before any upstream route is planned.
+// CountTokensHandler handles client count requests and resolves forwarding
+// policy from the channel selected by the Claude route.
 type CountTokensHandler struct {
 	config          *config.Config
 	endpointManager *endpoint.Manager
@@ -49,17 +49,27 @@ type CountTokensResponse struct {
 }
 
 func (h *CountTokensHandler) Handle(ctx context.Context, w http.ResponseWriter, r *http.Request, bodyBytes []byte, connID string, lifecycleManager RequestLifecycleManager) {
-	if h.config == nil || !h.config.TokenCounting.Enabled {
+	if h.config == nil {
 		h.respondWithEstimation(w, bodyBytes, connID, lifecycleManager)
 		return
 	}
-	if subscription.FromContext(ctx) != nil || h.endpointManager.PoolRuntime() != nil {
+	if h.endpointManager != nil && (subscription.FromContext(ctx) != nil || h.endpointManager.PoolRuntime() != nil) {
 		h.handleSubscription(ctx, w, r, bodyBytes, connID, lifecycleManager)
+		return
+	}
+	channel := ""
+	if h.endpointManager != nil {
+		channel = h.endpointManager.ActiveChannelName()
+	}
+	enabled, ratio := h.tokenCountingPolicy(channel)
+	if !enabled || h.endpointManager == nil || h.forwarder == nil {
+		h.respondWithEstimationRatio(w, bodyBytes, connID, lifecycleManager, ratio)
 		return
 	}
 	slog.Info(fmt.Sprintf("🔢 [Token计数] [%s] 收到count_tokens请求", connID))
 
 	candidates := h.getSupportedEndpoints()
+	candidates = h.filterEnabledChannels(candidates)
 	supportedEndpoints := filterClaudeModelEndpoints(h.forwarder, candidates, bodyBytes)
 	if len(supportedEndpoints) == 0 && len(candidates) > 0 {
 		// Borrow a model-compatible channel for this request without changing the
@@ -69,6 +79,7 @@ func (h *CountTokensHandler) Handle(ctx context.Context, w http.ResponseWriter, 
 
 	// 2. 如果有，尝试转发
 	if len(supportedEndpoints) > 0 {
+		ratio = h.tokenCountingRatio(endpoint.ChannelKey(supportedEndpoints[0]))
 		result, ok, redactionErr := h.tryForward(ctx, r, bodyBytes, supportedEndpoints, connID, lifecycleManager)
 		if redactionErr != nil {
 			// 隐私策略拒绝：短路返回，既不重试也不降级到本地估算
@@ -128,6 +139,9 @@ func (h *CountTokensHandler) countTokensEndpointsFromOtherChannels(body []byte) 
 		if channel == active {
 			continue
 		}
+		if enabled, _ := h.tokenCountingPolicy(channel); !enabled {
+			continue
+		}
 		var supported []*endpoint.Endpoint
 		for _, ep := range h.endpointManager.GetRoutableEndpointsForChannel(channel, 0, nil) {
 			if ep.Config.SupportsCountTokens && ep.Config.AuthMode != subscription.ClientPassthrough {
@@ -139,6 +153,39 @@ func (h *CountTokensHandler) countTokensEndpointsFromOtherChannels(body []byte) 
 		}
 	}
 	return nil
+}
+
+func (h *CountTokensHandler) tokenCountingPolicy(channel string) (bool, float64) {
+	enabled, ratio := false, 4.0
+	if h != nil && h.config != nil {
+		enabled = h.config.TokenCounting.Enabled
+		if h.config.TokenCounting.EstimationRatio > 0 {
+			ratio = h.config.TokenCounting.EstimationRatio
+		}
+		if h.endpointManager != nil {
+			if routeConfig := h.endpointManager.RouteConfig(); routeConfig != nil {
+				if override, ok := h.config.TokenCounting.ChannelOverrides[routeConfig.ChannelID(channel)]; ok {
+					return override.Enabled, override.EstimationRatio
+				}
+			}
+		}
+	}
+	return enabled, ratio
+}
+
+func (h *CountTokensHandler) tokenCountingRatio(channel string) float64 {
+	_, ratio := h.tokenCountingPolicy(channel)
+	return ratio
+}
+
+func (h *CountTokensHandler) filterEnabledChannels(candidates []*endpoint.Endpoint) []*endpoint.Endpoint {
+	filtered := make([]*endpoint.Endpoint, 0, len(candidates))
+	for _, candidate := range candidates {
+		if enabled, _ := h.tokenCountingPolicy(endpoint.ChannelKey(candidate)); enabled {
+			filtered = append(filtered, candidate)
+		}
+	}
+	return filtered
 }
 
 // tryForward 尝试转发到支持的端点
@@ -190,7 +237,11 @@ func (h *CountTokensHandler) tryForward(ctx context.Context, r *http.Request, bo
 
 // respondWithEstimation 返回本地估算结果
 func (h *CountTokensHandler) respondWithEstimation(w http.ResponseWriter, bodyBytes []byte, connID string, lifecycleManager RequestLifecycleManager) {
-	tokens, err := h.estimateTokens(bodyBytes)
+	h.respondWithEstimationRatio(w, bodyBytes, connID, lifecycleManager, h.tokenCountingRatio(""))
+}
+
+func (h *CountTokensHandler) respondWithEstimationRatio(w http.ResponseWriter, bodyBytes []byte, connID string, lifecycleManager RequestLifecycleManager, ratio float64) {
+	tokens, err := estimateTokens(bodyBytes, ratio)
 	if err != nil {
 		if lifecycleManager != nil {
 			lifecycleManager.FailRequest("count_tokens_estimation_failed", err.Error())
@@ -228,6 +279,10 @@ func (h *CountTokensHandler) completeCountTokensRequest(lifecycleManager Request
 
 // estimateTokens 本地估算token数量
 func (h *CountTokensHandler) estimateTokens(bodyBytes []byte) (int, error) {
+	return estimateTokens(bodyBytes, h.tokenCountingRatio(""))
+}
+
+func estimateTokens(bodyBytes []byte, ratio float64) (int, error) {
 	var req CountTokensRequest
 	if err := json.Unmarshal(bodyBytes, &req); err != nil {
 		return 0, fmt.Errorf("invalid request body: %w", err)
@@ -262,9 +317,8 @@ func (h *CountTokensHandler) estimateTokens(bodyBytes []byte) (int, error) {
 	}
 
 	// 应用估算比例
-	ratio := 4.0
-	if h.config != nil && h.config.TokenCounting.EstimationRatio > 0 {
-		ratio = h.config.TokenCounting.EstimationRatio
+	if ratio <= 0 {
+		ratio = 4.0
 	}
 	estimatedTokens := int(float64(totalChars) / ratio)
 

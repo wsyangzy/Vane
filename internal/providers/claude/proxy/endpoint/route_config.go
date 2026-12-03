@@ -42,6 +42,18 @@ func (c *RouteConfig) ChannelName(channelID int64) string {
 	return strings.TrimSpace(c.ChannelNames[channelID])
 }
 
+func (c *RouteConfig) ChannelID(channel string) int64 {
+	if c == nil {
+		return 0
+	}
+	for id, name := range c.ChannelNames {
+		if strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(channel)) {
+			return id
+		}
+	}
+	return 0
+}
+
 // NonStreamRoute 返回指定渠道的非流改道配置，未开启时为 nil。
 func (c *RouteConfig) NonStreamRoute(channel string) *routing.NonStreamRoute {
 	if c == nil || channel == "" {

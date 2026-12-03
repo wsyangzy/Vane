@@ -136,6 +136,24 @@ func TestLoggingSettingsReloadExistingProviderLoggers(t *testing.T) {
 	}
 }
 
+func TestClaudeTokenCountingChannelOverridesApplyAtRuntime(t *testing.T) {
+	a, _ := newDispatchSettingsTestApp(t)
+	ctx := context.Background()
+	if err := a.settingsService.InitDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	value := `{"12":{"enabled":true,"estimation_ratio":2.5}}`
+	if err := a.BatchUpdateSettings(BatchUpdateSettingsInput{Settings: []UpdateSettingInput{{
+		Provider: "global", Category: "token_counting", Key: "channel_overrides", Value: value,
+	}}}); err != nil {
+		t.Fatalf("save Claude channel settings: %v", err)
+	}
+	override, ok := a.config.TokenCounting.ChannelOverrides[12]
+	if !ok || !override.Enabled || override.EstimationRatio != 2.5 {
+		t.Fatalf("Claude channel settings were not applied: %+v", a.config.TokenCounting.ChannelOverrides)
+	}
+}
+
 func TestVisibleSettingsPersistReachRuntimeAndReset(t *testing.T) {
 	setBuildModeForTest(t, "release")
 	a, store := newDispatchSettingsTestApp(t)
@@ -185,6 +203,7 @@ func TestVisibleSettingsPersistReachRuntimeAndReset(t *testing.T) {
 		{Category: "retry", Key: "rule_fallback_to_default", Value: "false"},
 		{Category: "token_counting", Key: "enabled", Value: "true"},
 		{Category: "token_counting", Key: "estimation_ratio", Value: "2.5"},
+		{Category: "token_counting", Key: "channel_overrides", Value: `{"12":{"enabled":false,"estimation_ratio":3.5}}`},
 		{Category: "retention", Key: "retention_days", Value: "7"},
 		{Category: "retention", Key: "archive_directory", Value: filepath.Join(t.TempDir(), "archive")},
 		{Category: "backup", Key: "directory", Value: filepath.Join(t.TempDir(), "backup")},
@@ -227,6 +246,9 @@ func TestVisibleSettingsPersistReachRuntimeAndReset(t *testing.T) {
 	if a.config.Retry.MaxTotalAttempts != 6 || a.config.Retry.MaxTotalDuration != 45*time.Second ||
 		!a.config.TokenCounting.Enabled || a.config.TokenCounting.EstimationRatio != 2.5 || a.config.UsageTracking.RetentionDays != 7 {
 		t.Fatal("dispatch, estimation or retention settings were not applied")
+	}
+	if override, ok := a.config.TokenCounting.ChannelOverrides[12]; !ok || override.Enabled || override.EstimationRatio != 3.5 {
+		t.Fatalf("Claude token counting channel settings were not applied: %+v", a.config.TokenCounting.ChannelOverrides)
 	}
 	for _, options := range []struct {
 		enabled, stale bool

@@ -16,7 +16,7 @@ export function isSystemSetting(setting) {
   return !section || section.keys.includes(setting.key);
 }
 
-const claudeTokenSection = { category: 'token_counting', title: 'Claude Token 预估', description: 'Claude 请求的 Token 数量预估', keys: ['enabled', 'estimation_ratio'], provider: 'claude' };
+const claudeTokenSection = { category: 'token_counting', title: 'Claude Token 预估', description: 'Claude 请求的 Token 数量预估', keys: ['enabled', 'estimation_ratio', 'channel_overrides'], provider: 'claude' };
 export const runtimeSettingSections = provider => provider === 'claude' ? [claudeTokenSection] : [];
 
 export function settingsForRuntimeSection(settings, section) {

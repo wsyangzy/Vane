@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
@@ -197,6 +198,27 @@ func validateSettingValue(provider SettingsProvider, category, key, value string
 	}
 	if category == CategoryTimezone {
 		return fmt.Errorf("时区固定为北京时间（UTC+8），不支持修改")
+	}
+	if category == CategoryTokenCounting && key == "channel_overrides" {
+		if provider != ProviderGlobal {
+			return fmt.Errorf("Claude Token 预估渠道设置使用 global 作用域")
+		}
+		var overrides map[string]struct {
+			Enabled         *bool    `json:"enabled"`
+			EstimationRatio *float64 `json:"estimation_ratio"`
+		}
+		if err := json.Unmarshal([]byte(value), &overrides); err != nil || overrides == nil {
+			return fmt.Errorf("Claude 渠道设置格式无效")
+		}
+		for channelID, override := range overrides {
+			if id, err := strconv.ParseInt(channelID, 10, 64); err != nil || id <= 0 {
+				return fmt.Errorf("Claude 渠道设置包含无效渠道 ID")
+			}
+			if override.Enabled == nil || override.EstimationRatio == nil || math.IsNaN(*override.EstimationRatio) || math.IsInf(*override.EstimationRatio, 0) || *override.EstimationRatio <= 0 {
+				return fmt.Errorf("Claude 渠道设置必须包含转发开关和大于 0 的估算比例")
+			}
+		}
+		return nil
 	}
 	if category == CategorySearch {
 		return fmt.Errorf("搜索配置已移至 Codex 调度方案")

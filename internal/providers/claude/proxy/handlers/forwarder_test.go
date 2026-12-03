@@ -49,26 +49,41 @@ func TestCountTokensSettingsUseLocalEstimatesOrProfileUpstream(t *testing.T) {
 	for _, poolCaller := range []bool{false, true} {
 		t.Run(fmt.Sprintf("pool-caller=%t", poolCaller), func(t *testing.T) {
 			for _, scenario := range []struct {
-				enabled bool
-				ratio   float64
-				want    int
-				sends   int32
-			}{{false, 2, 54, 0}, {false, 4, 52, 0}, {true, 4, 123, 1}, {false, 4, 52, 0}} {
-				cfg.TokenCounting.Enabled, cfg.TokenCounting.EstimationRatio = scenario.enabled, scenario.ratio
-				request := httptest.NewRequest("POST", "/v1/messages/count_tokens", strings.NewReader(body))
-				if poolCaller {
-					request = request.WithContext(routing.WithPoolCaller(request.Context(), routing.PoolCaller{Provider: "claude", PoolID: 1, Revision: 1}))
-				}
-				recorder := httptest.NewRecorder()
-				sends.Store(0)
-				h.Handle(request.Context(), recorder, request, []byte(body), "settings-test", nil)
-				var response CountTokensResponse
-				if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil || recorder.Code != 200 || response.InputTokens != scenario.want || sends.Load() != scenario.sends {
-					t.Fatalf("setting had no expected effect: enabled=%v ratio=%v response=%s sends=%d err=%v", scenario.enabled, scenario.ratio, recorder.Body.String(), sends.Load(), err)
-				}
-				if !scenario.enabled && recorder.Header().Get("X-Token-Estimation") != "true" {
-					t.Fatal("disabled forwarding did not mark the local estimate")
-				}
+				name     string
+				enabled  bool
+				ratio    float64
+				override *config.TokenCountingChannelOverride
+				want     int
+				sends    int32
+			}{
+				{name: "global local ratio", enabled: false, ratio: 2, want: 54},
+				{name: "global local default", enabled: false, ratio: 4, want: 52},
+				{name: "global upstream", enabled: true, ratio: 4, want: 123, sends: 1},
+				{name: "channel upstream overrides global off", enabled: false, ratio: 4, override: &config.TokenCountingChannelOverride{Enabled: true, EstimationRatio: 2}, want: 123, sends: 1},
+				{name: "channel local estimate overrides global on", enabled: true, ratio: 4, override: &config.TokenCountingChannelOverride{Enabled: false, EstimationRatio: 2}, want: 54},
+				{name: "global local after override", enabled: false, ratio: 4, want: 52},
+			} {
+				t.Run(scenario.name, func(t *testing.T) {
+					cfg.TokenCounting.Enabled, cfg.TokenCounting.EstimationRatio = scenario.enabled, scenario.ratio
+					cfg.TokenCounting.ChannelOverrides = nil
+					if scenario.override != nil {
+						cfg.TokenCounting.ChannelOverrides = map[int64]config.TokenCountingChannelOverride{1: *scenario.override}
+					}
+					request := httptest.NewRequest("POST", "/v1/messages/count_tokens", strings.NewReader(body))
+					if poolCaller {
+						request = request.WithContext(routing.WithPoolCaller(request.Context(), routing.PoolCaller{Provider: "claude", PoolID: 1, Revision: 1}))
+					}
+					recorder := httptest.NewRecorder()
+					sends.Store(0)
+					h.Handle(request.Context(), recorder, request, []byte(body), "settings-test", nil)
+					var response CountTokensResponse
+					if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil || recorder.Code != 200 || response.InputTokens != scenario.want || sends.Load() != scenario.sends {
+						t.Fatalf("setting had no expected effect: enabled=%v ratio=%v response=%s sends=%d err=%v", scenario.enabled, scenario.ratio, recorder.Body.String(), sends.Load(), err)
+					}
+					if response.InputTokens != 123 && recorder.Header().Get("X-Token-Estimation") != "true" {
+						t.Fatal("disabled forwarding did not mark the local estimate")
+					}
+				})
 			}
 		})
 	}

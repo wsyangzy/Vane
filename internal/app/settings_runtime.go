@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -334,6 +335,12 @@ func (a *App) applySettingsToConfig(runRetentionMaintenance bool) error {
 	// Token 计数配置
 	a.config.TokenCounting.Enabled = a.settingsService.GetBool(ctx, settingsservice.CategoryTokenCounting, "enabled", a.config.TokenCounting.Enabled)
 	a.config.TokenCounting.EstimationRatio = a.settingsService.GetFloat(ctx, settingsservice.CategoryTokenCounting, "estimation_ratio", a.config.TokenCounting.EstimationRatio)
+	channelOverridesJSON := a.getSettingString(ctx, settingsservice.CategoryTokenCounting, "channel_overrides", "{}")
+	var channelOverrides map[int64]config.TokenCountingChannelOverride
+	if err := json.Unmarshal([]byte(channelOverridesJSON), &channelOverrides); err != nil {
+		return fmt.Errorf("读取 Claude Token 预估渠道设置失败: %w", err)
+	}
+	a.config.TokenCounting.ChannelOverrides = channelOverrides
 
 	// 数据保留配置
 	a.config.UsageTracking.RetentionDays = a.settingsService.GetInt(ctx, settingsservice.CategoryRetention, "retention_days", a.config.UsageTracking.RetentionDays)

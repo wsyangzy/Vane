@@ -284,6 +284,7 @@ func (s *SettingsService) getDefaultsForCategory(category string) []*settingssto
 		return []*settingsstore.SettingRecord{
 			{Category: CategoryTokenCounting, Key: "enabled", Value: "false", ValueType: ValueTypeBool, Label: "转发 Claude Token 预估", Description: "将 Claude 的 Token 预估请求交由上游处理。", DisplayOrder: 1},
 			{Category: CategoryTokenCounting, Key: "estimation_ratio", Value: "4.0", ValueType: ValueTypeFloat, Label: "本地估算比例", Description: "本地预估时，每个 Token 对应的平均字符数。", DisplayOrder: 2},
+			{Category: CategoryTokenCounting, Key: "channel_overrides", Value: "{}", ValueType: ValueTypeJSON, Label: "Claude 渠道独立设置", Description: "按渠道 ID 保存独立的上游转发开关和本地估算比例。", DisplayOrder: 3},
 		}
 
 	case CategoryBackup:

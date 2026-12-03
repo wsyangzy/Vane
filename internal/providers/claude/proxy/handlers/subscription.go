@@ -282,6 +282,20 @@ func (h *CountTokensHandler) handleSubscription(ctx context.Context, w http.Resp
 			run = planClaudePool(h.endpointManager.PoolRuntime(), h.endpointManager.RouteConfig(), r, body, true)
 		}
 	}
+	selectedChannel := h.endpointManager.ActiveChannelName()
+	if stage := run.current(); stage != nil {
+		selectedChannel = stage.channel
+	}
+	if enabled, ratio := h.tokenCountingPolicy(selectedChannel); !enabled {
+		if run.profile != nil {
+			if lifecycle != nil {
+				run.onUpdate = lifecycle.SetRouteSnapshot
+			}
+			run.profile.End("local_token_estimation")
+		}
+		h.respondWithEstimationRatio(w, body, connID, lifecycle, ratio)
+		return
+	}
 	ctx = profileRouteContext(ctx, run, r)
 	defer run.endProfile()
 	run.initBudget(h.config.Retry)
@@ -291,12 +305,19 @@ func (h *CountTokensHandler) handleSubscription(ctx context.Context, w http.Resp
 	}
 	var lastErr error
 	for run.current() != nil {
+		if enabled, ratio := h.tokenCountingPolicy(run.current().channel); !enabled {
+			if run.profile != nil {
+				run.profile.End("local_token_estimation")
+			}
+			h.respondWithEstimationRatio(w, body, connID, lifecycle, ratio)
+			return
+		}
 		candidates, _ := routeStageEndpoints(ctx, h.forwarder, nil, h.endpointManager, run, body, nil)
 		for _, ep := range candidates {
 			if ep.Config.AuthMode != subscription.ClientPassthrough && !ep.Config.SupportsCountTokens {
 				continue
 			}
-			attemptCtx, admission, admitErr := h.forwarder.admitSubscription(ctx, ep, run.candidate(h.forwarder, ep, body).Model)
+			attemptCtx, admission, admitErr := h.forwarder.admitSubscription(run.profileStageContext(ctx), ep, run.candidate(h.forwarder, ep, body).Model)
 			if admitErr != nil {
 				run.ledger.Skip(run.candidate(h.forwarder, ep, body), admitErr.Error())
 				continue

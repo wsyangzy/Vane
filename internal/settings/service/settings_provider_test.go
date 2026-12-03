@@ -59,6 +59,31 @@ func TestSettingsServiceScopesFailoverByProvider(t *testing.T) {
 	}
 }
 
+func TestClaudeTokenCountingChannelOverridesValidation(t *testing.T) {
+	tests := []struct {
+		name     string
+		provider SettingsProvider
+		value    string
+		wantErr  bool
+	}{
+		{name: "valid channel override", provider: ProviderGlobal, value: `{"12":{"enabled":true,"estimation_ratio":2.5}}`},
+		{name: "empty overrides", provider: ProviderGlobal, value: `{}`},
+		{name: "malformed JSON", provider: ProviderGlobal, value: `{`, wantErr: true},
+		{name: "invalid channel ID", provider: ProviderGlobal, value: `{"0":{"enabled":true,"estimation_ratio":2}}`, wantErr: true},
+		{name: "missing ratio", provider: ProviderGlobal, value: `{"12":{"enabled":true}}`, wantErr: true},
+		{name: "non-positive ratio", provider: ProviderGlobal, value: `{"12":{"enabled":false,"estimation_ratio":0}}`, wantErr: true},
+		{name: "wrong scope", provider: ProviderClaude, value: `{}`, wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := validateSettingValue(test.provider, CategoryTokenCounting, "channel_overrides", test.value)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("validateSettingValue() error = %v, wantErr %v", err, test.wantErr)
+			}
+		})
+	}
+}
+
 func TestRetentionSettingsExposeDaysAndArchiveDirectory(t *testing.T) {
 	svc, db := newSettingsServiceTestStore(t)
 	ctx := context.Background()

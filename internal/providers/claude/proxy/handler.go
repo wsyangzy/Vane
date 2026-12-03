@@ -386,14 +386,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			r.Body.Close()
 		}
 
-		if pool := h.endpointManager.PoolRuntime(); pool != nil && h.config != nil && h.config.TokenCounting.Enabled {
+		if pool := h.endpointManager.PoolRuntime(); pool != nil && h.config != nil && (h.config.TokenCounting.Enabled || len(h.config.TokenCounting.ChannelOverrides) > 0) {
+			profileRuntime := pool.ProfileRuntime()
 			var rejection *routing.LocalRejection
-			r, rejection = pool.ProfileRuntime().AdmitLocalRequest(r, bodyBytes)
+			r, rejection = profileRuntime.AdmitLocalRequest(r, bodyBytes)
 			if rejection != nil {
 				rejection.Write(w)
 				return
 			}
 			ctx = r.Context()
+			defer profileRuntime.ReleaseLocalRequest(ctx)
 		}
 		lifecycleManager.StartRequest(r.RemoteAddr, r.Header.Get("User-Agent"), r.Method, r.URL.Path, false)
 		// count_tokens 与主流程共用同一套请求元数据（模型/推理配置/档位），

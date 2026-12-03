@@ -188,8 +188,14 @@ type CodexServerConfig struct {
 
 // TokenCountingConfig Token计数配置
 type TokenCountingConfig struct {
-	Enabled         bool    // 启用count_tokens支持
-	EstimationRatio float64 // Token估算比例 (1 token ≈ N 字符)
+	Enabled          bool                                   // 启用count_tokens支持
+	EstimationRatio  float64                                // Token估算比例 (1 token ≈ N 字符)
+	ChannelOverrides map[int64]TokenCountingChannelOverride // Claude 渠道独立设置
+}
+
+type TokenCountingChannelOverride struct {
+	Enabled         bool    `json:"enabled"`
+	EstimationRatio float64 `json:"estimation_ratio"`
 }
 
 type EndpointConfig struct {
