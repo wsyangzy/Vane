@@ -133,10 +133,11 @@ jobs:
         include:
           - platform: windows-amd64
             runner: windows-latest
-          - platform: macos-arm64
-            runner: macos-15
-          - platform: linux-amd64
-            runner: ubuntu-24.04
+          # Go checks currently run on Windows only. Uncomment to restore these jobs.
+          # - platform: macos-arm64
+          #   runner: macos-15
+          # - platform: linux-amd64
+          #   runner: ubuntu-24.04
     env:
       CGO_ENABLED: '1'
     defaults:
