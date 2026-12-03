@@ -21,7 +21,6 @@ const fromTriState = (value) => value === 'default' ? null : value === 'yes';
 
 function Field({ label, value, onChange, ...props }) { return <label className="block min-w-0 text-xs text-slate-500"><span className="mb-1.5 block">{label}</span><input {...props} className={control} value={value} onChange={(event) => onChange(event.target.value)} /></label>; }
 function Choice({ label, value, options, onChange, disabled }) { return <div className="min-w-0 text-xs text-slate-500"><span className="mb-1.5 block">{label}</span><CustomSelect fullWidth ariaLabel={label} value={value} options={options} onChange={onChange} disabled={disabled} /></div>; }
-function CheckBox({ label, value, onChange, disabled }) { return <label className="inline-flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" className="accent-indigo-600" checked={value} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />{label}</label>; }
 function Section({ title, children, action }) { return <section className="min-w-0 rounded-xl border border-slate-200 bg-white"><div className="flex min-h-10 items-center justify-between gap-2 border-b border-slate-100 px-3"><h3 className="text-xs font-semibold text-slate-700">{title}</h3>{action}</div><div className="space-y-3 p-3">{children}</div></section>; }
 
 function TargetsEditor({ targets, onChange, profiles, channels, accounts, profile, mapping = false, busy = false }) {
@@ -55,7 +54,7 @@ function TargetsEditor({ targets, onChange, profiles, channels, accounts, profil
 const ruleDescriptions = {
   model: '按客户端请求的模型名选择目标渠道、分组或方案，可同时指定实际模型。',
   mapping: '模型路由中的名称替换：只选择本方案已参与的渠道 / 分组，改用该资源支持的实际模型。',
-  non_stream: '只对非流式请求选择其他处理目标；保持客户端的 stream 字段，不转换请求格式。',
+  non_stream: '只匹配客户端的非流式请求。上游转发方式由方案中的渠道设置。',
   composite: '同时匹配请求模型和附加条件，再选择路由目标。',
 };
 
@@ -121,6 +120,14 @@ function RuleEditor({ rule, index, targetProps, policy, focusRequest, scrollCont
   return <section ref={cardRef} {...orderProps} data-rule-key={rule.rowKey} data-open={isOpen} className="dispatch-rule-card t-acc min-w-0 rounded-lg border border-slate-200 bg-white p-3">
     <div className="dispatch-rule-toolbar flex min-w-0 items-center gap-2">
     <DragHandle label={`拖动第 ${index + 1} 条规则`} {...handleProps} />
+    <button type="button" role="switch" aria-checked={rule.enabled} aria-label={`启用第 ${index + 1} 条规则`}
+      disabled={targetProps.busy} onClick={() => onChange({ enabled: !rule.enabled })}
+      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded text-[11px] text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:opacity-50">
+      <span aria-hidden="true" className={`flex h-4 w-7 items-center rounded-full p-0.5 ${rule.enabled ? 'bg-indigo-600' : 'bg-slate-300'}`}>
+        <span className={`h-3 w-3 rounded-full bg-white shadow-sm motion-safe:transition-transform ${rule.enabled ? 'translate-x-3' : ''}`} />
+      </span>
+      {rule.enabled ? '启用' : '停用'}
+    </button>
     <button type="button" aria-expanded={isOpen} aria-controls={panelId} aria-label={`第 ${index + 1} 条规则：${condition}`}
       onClick={() => setIsOpen(previous => !previous)}
       className="dispatch-rule-heading flex min-w-0 flex-1 items-center gap-2 rounded text-left text-xs font-medium text-slate-700 focus-visible:outline-2 focus-visible:outline-indigo-500">
@@ -133,7 +140,6 @@ function RuleEditor({ rule, index, targetProps, policy, focusRequest, scrollCont
         <span className="min-w-0 flex-1 truncate text-slate-500" title={targetsLabel}>{targetsLabel}</span>
       </span>
       <span className="shrink-0 text-[10px] font-normal text-slate-400">{rule.targets.length} 个目标</span>
-      {!rule.enabled && <span className="shrink-0 text-slate-400">已停用</span>}
     </button>
     <OrderInput prefix="优先级" label={`第 ${index + 1} 条规则优先级（小者优先）`} value={rule.priority} disabled={targetProps.busy} onCommit={onPriority} />
     <Tooltip asChild content="删除规则"><button type="button" className={`${iconButton} hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-indigo-500`} aria-label={`删除第 ${index + 1} 条规则`} onClick={onDelete}><Trash2 size={14} /></button></Tooltip>
@@ -143,7 +149,6 @@ function RuleEditor({ rule, index, targetProps, policy, focusRequest, scrollCont
       {modelCondition && <div className="min-w-0 space-y-1.5"><Field label="客户端请求模型" required placeholder="如 gpt-* 或 regex:^gpt-(4|5).*$" value={rule.matchModel} onChange={(matchModel) => onChange({ matchModel })} /><p className="text-[11px] leading-5 text-slate-400">支持精确名称、* 通配符和 regex: 正则表达式；忽略大小写，匹配完整模型名。</p></div>}
       <TargetsEditor {...targetProps} mapping={rule.kind === 'mapping'} targets={rule.targets} onChange={(targets) => onChange({ targets })} />
       <div role="group" aria-label="执行顺序与回退" className="rounded-lg border border-slate-200 bg-slate-50/40 p-3"><h4 className="mb-3 flex items-center gap-1.5 text-[11px] font-medium text-slate-600"><Route size={13} />执行顺序与回退</h4><div className="dispatch-execution-fields">{rule.kind !== 'non_stream' && <Choice label="流式条件" value={triState(rule.requireStream)} options={[{ value: 'default', label: '流式 / 非流式均可' }, { value: 'yes', label: '仅流式' }, { value: 'no', label: '仅非流式' }]} onChange={(value) => onChange({ requireStream: fromTriState(value) })} />}<Choice label="目标使用时机" value={rule.mode} options={modes} onChange={(mode) => onChange({ mode })} /><Choice label="目标失败后" value={triState(rule.fallbackToDefault)} options={ruleFallbackOptions(policy)} onChange={(value) => onChange({ fallbackToDefault: fromTriState(value) })} /></div><p role="status" className="mt-3 flex flex-wrap gap-x-2 gap-y-1 border-t border-slate-200/70 pt-2 text-[11px] leading-5"><span className="text-slate-500">本轮路径</span><span className="font-medium text-indigo-600">{path}</span></p><p className="mt-1 text-[11px] leading-5 text-slate-400">同类规则优先级用于选择命中的规则；目标上下顺序用于渠道选择。全部候选失败后，等待重试由设置页的「调度保护」控制。</p></div>
-      <CheckBox label="启用规则" value={rule.enabled} onChange={(enabled) => onChange({ enabled })} />
     </fieldset></div></div>
   </section>;
 }

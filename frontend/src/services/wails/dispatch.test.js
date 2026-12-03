@@ -17,7 +17,7 @@ test('manual balance bridge preserves money strings and explicitly maps update f
 
 test('routing profile contract preserves nullable fallbacks, strings and duration units', () => {
   const dto = { id: 12, provider: 'codex', name: '编程方案', enabled: true, is_default: true, candidate_mode: 'unified_candidates', strategy: 'weighted', affinity_mode: 'adaptive', max_attempts: 7, max_duration: 31000000000, wait_for_recovery: true, revision: 4,
-    members: [{ profile_id: 12, channel_id: 3, group_id: 8, position: 0, weight: 5, enabled: false, upstream_model: 'gpt-mapped' }],
+    members: [{ profile_id: 12, channel_id: 3, group_id: 8, position: 0, weight: 5, enabled: false, upstream_model: 'gpt-mapped', chat_completions_non_stream: false }],
     rules: [{ id: 1, profile_id: 12, enabled: true, kind: 'model', name: '模型', priority: 10, match_model: 'gpt-*', require_stream: false, mode: 'prefer', targets: [{ profile_id: 7, channel_id: 0, group_id: 0, upstream_model: '' }], fallback_to_default: false }, { id: 2, profile_id: 12, enabled: true, kind: 'non_stream', name: '', priority: 20, match_model: '', mode: 'fallback', targets: [], require_stream: null, fallback_to_default: null }],
     search: { mode: 'auto', vendor: 'brave', endpoint: 'https://api.search.brave.com/res/v1/web/search', timeout: 12000000000, max_results: 4, has_api_key: false }
   };
@@ -33,6 +33,13 @@ test('routing profile contract preserves nullable fallbacks, strings and duratio
   assert.equal(JSON.stringify(payload).includes('ui-only-row-key'), false);
   assert.equal(JSON.stringify(payload).includes('never-forward-this'), false);
   assert.equal(JSON.stringify(payload).includes('search-secret-never-in-profile'), false);
+  model.rules[0].enabled = false;
+  model.members[0].chatCompletionsNonStream = true;
+  const savedProfile = buildRoutingProfilePayload(model);
+  assert.equal(savedProfile.rules[0].enabled, false);
+  assert.equal(savedProfile.members[0].chat_completions_non_stream, true);
+  assert.equal(Object.hasOwn(savedProfile.rules[0].targets[0], 'chat_completions_non_stream'), false);
+  assert.equal(mapRoutingProfile(savedProfile).members[0].chatCompletionsNonStream, true);
 
   const configured = mapRoutingProfile({ ...dto, search: { ...dto.search, has_api_key: true, configured_vendors: ['brave', 'exa'], api_key_lengths: { brave: 32, exa: 48 }, service_endpoints: { exa: 'https://example.com/exa/search' } } });
   assert.deepEqual(configured.search.configuredVendors, ['brave', 'exa']);

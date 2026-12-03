@@ -53,17 +53,18 @@ export default function ProfileRoutingSummary({ profile, profiles, channels, acc
   const path = item => item.mode === 'fallback' ? '默认编排失败后使用目标' : `优先使用目标 · ${fallback(item.fallbackToDefault ?? policy?.ruleFallbackToDefault)}`;
   const mode = item => item.mode === 'fallback' ? '兜底' : (item.fallbackToDefault ?? policy?.ruleFallbackToDefault) == null ? '优先 · 跟随全局' : (item.fallbackToDefault ?? policy?.ruleFallbackToDefault) ? '优先 · 可回退' : '仅指定目标';
   const search = profile.search;
+  const enabledRules = profile.rules.filter(rule => rule.enabled);
   const vendor = searchVendors.find(item => item.value === search?.vendor);
   const metadata = item => <Tooltip asChild content={`${path(item)}；优先级 ${item.priority}`}><span className="dp-summary-meta" tabIndex={0}>{mode(item)}<span>P{item.priority}</span></span></Tooltip>;
   const targets = values => <RouteTargetsSummary values={values} labels={ruleTargetLabels(values, resources)} />;
   return <div className="dp-routing-summary" data-provider={profile.provider}>
     <section className="dp-summary-section" aria-label="匹配规则">
-      <div className="dp-section-heading"><h4><GitBranch size={13} />匹配规则</h4><span>{profile.rules.length ? `${profile.rules.filter(rule => rule.enabled).length} / ${profile.rules.length} 条启用` : '未配置 · 使用默认编排'}</span></div>
-      {profile.rules.length ? <ol className="dp-summary-rows">{profile.rules.map((rule, index) => {
+      <div className="dp-section-heading"><h4><GitBranch size={13} />匹配规则</h4><span>{enabledRules.length ? `${enabledRules.length} 条启用` : '无启用规则 · 使用默认编排'}</span></div>
+      {enabledRules.length ? <ol className="dp-summary-rows">{enabledRules.map((rule, index) => {
         const condition = [rule.matchModel, rule.kind === 'non_stream' || rule.requireStream === false ? '仅非流式' : rule.requireStream ? '仅流式' : ''].filter(Boolean).join(' · ');
         return <li key={rule.id || index} className="dp-summary-row">
           <span className="dp-channel-rank">{String(index + 1).padStart(2, '0')}</span>
-          <div className="dp-summary-route"><Tooltip asChild content={`${rule.name || ruleKindLabel(rule.kind)}（${ruleKindLabel(rule.kind)}）：${condition || '无附加条件'}${!rule.enabled ? '；已停用' : ''}`}><div className="dp-summary-condition" tabIndex={0}><span className="dp-summary-kind">{rule.name || ruleKindLabel(rule.kind)}</span><strong>{condition || '无附加条件'}</strong>{!rule.enabled && <span className="dp-badge">已停用</span>}</div></Tooltip><span aria-hidden="true" className="text-slate-300">→</span>{targets(rule.targets)}</div>
+          <div className="dp-summary-route"><Tooltip asChild content={`${rule.name || ruleKindLabel(rule.kind)}（${ruleKindLabel(rule.kind)}）：${condition || '无附加条件'}`}><div className="dp-summary-condition" tabIndex={0}><span className="dp-summary-kind">{rule.name || ruleKindLabel(rule.kind)}</span><strong>{condition || '无附加条件'}</strong></div></Tooltip><span aria-hidden="true" className="text-slate-300">→</span>{targets(rule.targets)}</div>
           {metadata(rule)}
         </li>;
       })}</ol> : null}

@@ -12,7 +12,7 @@ export function mapRoutingProfile(value) {
     id: number(value.id), provider: value.provider, name: value.name || '', enabled: Boolean(value.enabled), isDefault: Boolean(value.is_default),
     candidateMode: value.candidate_mode || 'ordered_channels', strategy: value.strategy || 'smart', affinityMode: value.affinity_mode || 'turn',
     maxAttempts: number(value.max_attempts, 10), maxDurationMs: number(value.max_duration, 60e9) / 1e6, waitForRecovery: Boolean(value.wait_for_recovery), revision: number(value.revision),
-    members: (value.members || []).map((member) => ({ profileId: number(member.profile_id), channelId: number(member.channel_id), groupId: number(member.group_id), position: number(member.position), weight: number(member.weight, 1), enabled: Boolean(member.enabled), upstreamModel: member.upstream_model || '' })),
+    members: (value.members || []).map((member) => ({ profileId: number(member.profile_id), channelId: number(member.channel_id), groupId: number(member.group_id), position: number(member.position), weight: number(member.weight, 1), enabled: Boolean(member.enabled), upstreamModel: member.upstream_model || '', chatCompletionsNonStream: Boolean(member.chat_completions_non_stream) })),
     rules: (value.rules || []).map((rule) => ({ id: number(rule.id), profileId: number(rule.profile_id), enabled: Boolean(rule.enabled), kind: rule.kind, name: rule.name || '', priority: number(rule.priority), matchModel: rule.match_model || '', requireStream: nullableBoolean(rule.require_stream), mode: rule.mode || 'prefer', targets: (rule.targets || []).map(mapTarget), fallbackToDefault: nullableBoolean(rule.fallback_to_default) })),
     search: value.provider === 'codex' ? {
       mode: value.search?.mode || 'auto', vendor: value.search?.vendor || 'tavily',
@@ -29,7 +29,7 @@ export function buildRoutingProfilePayload(value) {
   return {
     id: number(value.id), provider: value.provider, name: value.name.trim(), enabled: Boolean(value.enabled), is_default: Boolean(value.isDefault), candidate_mode: value.candidateMode,
     strategy: value.strategy, affinity_mode: value.affinityMode, max_attempts: number(value.maxAttempts), max_duration: Math.round(number(value.maxDurationMs) * 1e6), wait_for_recovery: Boolean(value.waitForRecovery), revision: number(value.revision),
-    members: (value.members || []).map((member, position) => ({ profile_id: number(value.id), channel_id: number(member.channelId), group_id: number(member.groupId), position, weight: number(member.weight), enabled: Boolean(member.enabled), upstream_model: member.upstreamModel?.trim() || '' })),
+    members: (value.members || []).map((member, position) => ({ profile_id: number(value.id), channel_id: number(member.channelId), group_id: number(member.groupId), position, weight: number(member.weight), enabled: Boolean(member.enabled), upstream_model: member.upstreamModel?.trim() || '', chat_completions_non_stream: Boolean(member.chatCompletionsNonStream) })),
     rules: (value.rules || []).map((rule) => ({ id: number(rule.id), profile_id: number(value.id), enabled: Boolean(rule.enabled), kind: rule.kind, name: rule.name.trim(), priority: number(rule.priority), match_model: rule.matchModel.trim(), require_stream: nullableBoolean(rule.requireStream), mode: rule.mode, targets: rule.targets.map(buildTarget), fallback_to_default: nullableBoolean(rule.fallbackToDefault) })),
     search: value.provider === 'codex' && value.search ? {
       mode: value.search.mode, vendor: value.search.vendor, endpoint: value.search.endpoint.trim(),

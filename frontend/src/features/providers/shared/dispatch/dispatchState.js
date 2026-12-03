@@ -40,7 +40,8 @@ export function ruleTargetLabels(targets, { profiles = [], channels = [], accoun
         : '全部分组';
       label = `${channel} / ${group}`;
     } else label = '待选择渠道';
-    return target.upstreamModel?.trim() ? `${label} → ${target.upstreamModel.trim()}` : label;
+    if (target.upstreamModel?.trim()) label += ` → ${target.upstreamModel.trim()}`;
+    return label;
   });
 }
 

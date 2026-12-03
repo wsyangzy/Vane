@@ -1,7 +1,7 @@
 import Tooltip from '@/shared/ui/Tooltip.jsx';
 import { useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, KeyRound, Layers, Plus, Trash2, X } from 'lucide-react';
-import { Button } from '@/shared/ui/index.js';
+import { Button, CustomSelect } from '@/shared/ui/index.js';
 import { formatMultiplierDisplayValue } from '@/shared/lib/multiplier.js';
 import { moveProfileChannel, profileChannelIds, selectProfileChannels, updateProfileMembers } from './dispatchState.js';
 import ChannelPickerDialog from './ChannelPickerDialog.jsx';
@@ -11,6 +11,10 @@ import { positionProfileChannel } from './profileEditingState.js';
 import './profileMembers.css';
 
 const iconButton = 'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-30';
+const upstreamModes = [
+  { value: 'native', label: '按原协议转发' },
+  { value: 'chat_non_stream', label: 'Chat Completions · 上游非流' },
+];
 
 function GroupCard({ account, member, channelName, groupId, weighted, busy, onChange }) {
   const selected = Boolean(member?.enabled);
@@ -34,6 +38,7 @@ export default function ProfileMembersEditor({ profile, channels, accounts, busy
   const enabledCount = profile.members.filter((member) => member.enabled).length;
   const weighted = profile.strategy === 'weighted';
   const updateGroup = (channelId, groupId, patch) => onChange(updateProfileMembers(profile, channelId, [groupId], patch));
+  const updateChannelTransport = (channelId, groupIds, value) => onChange(updateProfileMembers(profile, channelId, groupIds, { chatCompletionsNonStream: value === 'chat_non_stream' }));
   const confirmChannels = (selectedIds) => {
     onChange(selectProfileChannels(profile, selectedIds, accounts));
     setPickerOpen(false);
@@ -59,9 +64,10 @@ export default function ProfileMembersEditor({ profile, channels, accounts, busy
         const groups = accounts.filter((account) => account.channelId === channelId);
         const groupIds = [...new Set([...groups.map((group) => group.groupId), ...members.map((member) => member.groupId)])];
         const participating = members.filter((member) => member.enabled).length;
+        const usesChatCompletions = members.some((member) => member.chatCompletionsNonStream);
         const allSelected = groupIds.every((groupId) => members.some((member) => member.groupId === groupId && member.enabled));
         return <section key={channelId} {...drag.rowProps(channelId)} className="profile-channel-block" aria-label={`编排渠道 ${name}`}>
-          <div className="profile-channel-header"><DragHandle label={`拖动渠道 ${name}`} {...drag.handleProps(channelId)} /><OrderInput label={`${name} 渠道顺序`} value={index + 1} min={1} max={ids.length} disabled={busy} onCommit={position => onChange(positionProfileChannel(profile, channelId, position - 1))} /><div className="profile-channel-heading"><h4>{name}</h4><span>{participating} / {groupIds.length} 个分组参与</span></div><div className="profile-channel-tools"><button type="button" className="profile-channel-select-all" disabled={busy} aria-label={`${name} ${allSelected ? '取消全选分组' : '全选分组'}`} onClick={() => onChange(updateProfileMembers(profile, channelId, groupIds, { enabled: !allSelected }))}>{allSelected ? <X size={12} /> : <Check size={12} />}{allSelected ? '取消全选' : '全选'}</button><div className="profile-channel-actions"><Tooltip asChild content="上移渠道"><button type="button" className={iconButton} aria-label={`上移渠道 ${name}`} disabled={busy || index === 0} onClick={() => onChange(moveProfileChannel(profile, channelId, -1))}><ArrowUp size={13} /></button></Tooltip><Tooltip asChild content="下移渠道"><button type="button" className={iconButton} aria-label={`下移渠道 ${name}`} disabled={busy || index === ids.length - 1} onClick={() => onChange(moveProfileChannel(profile, channelId, 1))}><ArrowDown size={13} /></button></Tooltip><Tooltip asChild content="从方案移除渠道"><button type="button" className={`${iconButton} hover:!bg-rose-50 hover:!text-rose-600`} aria-label={`移除渠道 ${name}`} disabled={busy} onClick={() => removeChannel(channelId)}><Trash2 size={13} /></button></Tooltip></div></div></div>
+          <div className="profile-channel-header"><DragHandle label={`拖动渠道 ${name}`} {...drag.handleProps(channelId)} /><OrderInput label={`${name} 渠道顺序`} value={index + 1} min={1} max={ids.length} disabled={busy} onCommit={position => onChange(positionProfileChannel(profile, channelId, position - 1))} /><div className="profile-channel-heading"><h4>{name}</h4><span>{participating} / {groupIds.length} 个分组参与</span></div><div className="profile-channel-transport"><span>上游方式</span><CustomSelect size="xs" fullWidth className="w-48 max-w-full" ariaLabel={`${name} 上游请求方式`} value={usesChatCompletions ? 'chat_non_stream' : 'native'} options={upstreamModes} onChange={(value) => updateChannelTransport(channelId, groupIds, value)} disabled={busy} /></div><div className="profile-channel-tools"><button type="button" className="profile-channel-select-all" disabled={busy} aria-label={`${name} ${allSelected ? '取消全选分组' : '全选分组'}`} onClick={() => onChange(updateProfileMembers(profile, channelId, groupIds, { enabled: !allSelected }))}>{allSelected ? <X size={12} /> : <Check size={12} />}{allSelected ? '取消全选' : '全选'}</button><div className="profile-channel-actions"><Tooltip asChild content="上移渠道"><button type="button" className={iconButton} aria-label={`上移渠道 ${name}`} disabled={busy || index === 0} onClick={() => onChange(moveProfileChannel(profile, channelId, -1))}><ArrowUp size={13} /></button></Tooltip><Tooltip asChild content="下移渠道"><button type="button" className={iconButton} aria-label={`下移渠道 ${name}`} disabled={busy || index === ids.length - 1} onClick={() => onChange(moveProfileChannel(profile, channelId, 1))}><ArrowDown size={13} /></button></Tooltip><Tooltip asChild content="从方案移除渠道"><button type="button" className={`${iconButton} hover:!bg-rose-50 hover:!text-rose-600`} aria-label={`移除渠道 ${name}`} disabled={busy} onClick={() => removeChannel(channelId)}><Trash2 size={13} /></button></Tooltip></div></div></div>
           <div className="profile-channel-members">
             <div className="profile-group-grid">{groupIds.map((groupId) => <GroupCard key={groupId} channelName={name} groupId={groupId} weighted={weighted} busy={busy} account={groups.find((group) => group.groupId === groupId)} member={members.find((member) => member.groupId === groupId)} onChange={(patch) => updateGroup(channelId, groupId, patch)} />)}</div>
           </div>

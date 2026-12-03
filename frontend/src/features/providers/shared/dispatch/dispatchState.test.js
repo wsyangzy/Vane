@@ -34,7 +34,7 @@ test('collapsed rule targets identify channels, scoped groups, profiles and mode
     profiles: [{ id: 3, name: '常用' }]
   };
   assert.deepEqual(ruleTargetLabels([
-    { channelId: 1, groupId: 11, upstreamModel: ' luna-v2 ' },
+    { channelId: 1, groupId: 11, upstreamModel: ' luna-v2 ', chatCompletionsNonStream: true },
     { channelId: 2, groupId: 0 },
     { profileId: 3 },
     { targetKind: 'profile', profileId: 0 },
@@ -150,6 +150,19 @@ test('editable rule and target keys remain independent of editable identity', ()
   assert.equal(draft.rules[0].rowKey, 'row-1');
   assert.equal(draft.rules[0].targets[0].rowKey, 'row-2');
   assert.equal(value.rules[0].name, 'coding');
+});
+
+test('channel transport mode updates all its credential groups without affecting other channels', () => {
+  const profile = { ...newRoutingProfile('claude'), members: [
+    { channelId: 1, groupId: 11, enabled: true, weight: '7', upstreamModel: 'custom' },
+    { channelId: 2, groupId: 21, enabled: true, weight: 2, upstreamModel: '' },
+  ] };
+  const converted = updateProfileMembers(profile, 1, [11, 12], { chatCompletionsNonStream: true });
+  assert.deepEqual(converted.members.map(({ channelId, groupId, chatCompletionsNonStream }) => [channelId, groupId, chatCompletionsNonStream]), [[1, 11, true], [1, 12, true], [2, 21, undefined]]);
+  const restored = updateProfileMembers(converted, 1, [11, 12], { chatCompletionsNonStream: false });
+  assert.ok(restored.members.filter((member) => member.channelId === 1).every((member) => !member.chatCompletionsNonStream));
+  assert.equal(profile.members.length, 2);
+  assert.equal(profile.members[0].chatCompletionsNonStream, undefined);
 });
 
 test('group selection preserves model, weight and other channels while adding new groups in channel order', () => {
