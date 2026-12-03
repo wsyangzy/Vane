@@ -435,13 +435,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 检测是否为SSE流式请求
 	if pool := h.endpointManager.PoolRuntime(); pool != nil {
+		profileRuntime := pool.ProfileRuntime()
 		var rejection *routing.LocalRejection
-		r, rejection = pool.ProfileRuntime().AdmitLocalRequest(r, bodyBytes)
+		r, rejection = profileRuntime.AdmitLocalRequest(r, bodyBytes)
 		if rejection != nil {
 			rejection.Write(w)
 			return
 		}
 		ctx = r.Context()
+		defer profileRuntime.ReleaseLocalRequest(ctx)
 	}
 	isSSE := h.detectSSERequest(r, bodyBytes)
 
