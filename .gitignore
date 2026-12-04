@@ -20,6 +20,7 @@ go.work
 # IDE files
 .vscode/
 .idea/
+.openidea/
 *.swp
 *.swo
 *~
@@ -123,6 +124,7 @@ docs/TODO.md
 AGENT.md
 AGENTS.md
 CLAUDE.md
+.impeccable/
 .claude
 .opencode
 .agents
