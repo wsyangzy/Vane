@@ -830,7 +830,7 @@ const CodexPage = ({ clientVersion, onViewRequests }) => {
             completeLabel="创建端点"
             loading={actionLoading === 'create-endpoint'}
             onCancel={closeEndpointForm}
-            renderForm={({ formId, section, advance }) => (
+            renderForm={({ formId, section, advance, resetSteps }) => (
               <EndpointFormModal
                 mode="create"
                 channel={endpointFormChannel}
@@ -845,7 +845,12 @@ const CodexPage = ({ clientVersion, onViewRequests }) => {
                   const selectedGroup = getCredentialGroups(endpointFormChannel).find(
                     group => Number(group.id) === Number(credentialGroupId)
                   );
-                  if (selectedGroup) setEndpointFormCredentialGroup(selectedGroup);
+                  if (selectedGroup) {
+                    if (isSubscriptionGroup(selectedGroup) !== isSubscriptionGroup(endpointFormCredentialGroup)) {
+                      resetSteps();
+                    }
+                    setEndpointFormCredentialGroup(selectedGroup);
+                  }
                 }}
                 onCancel={closeEndpointForm}
                 onSave={handleSaveEndpoint}

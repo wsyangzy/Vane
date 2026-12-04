@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import ChannelSetupDialog from './ChannelSetupDialog.jsx';
 import useChannelSetupNavigation from './useChannelSetupNavigation.js';
 
@@ -16,21 +16,16 @@ export default function ResourceSetupWizard({
   const [navigationError, setNavigationError] = useState('');
   const [nestedStepOpen, setNestedStepOpen] = useState(false);
   const navigation = useChannelSetupNavigation({ loading, saving, setError: setNavigationError });
-  const resetNavigation = navigation.reset;
-  const stepSignature = steps.map((item) => item.section).join('|');
-  const previousStepSignature = useRef(stepSignature);
-  useEffect(() => {
-    if (previousStepSignature.current === stepSignature) return;
-    previousStepSignature.current = stepSignature;
-    setNestedStepOpen(false);
-    resetNavigation();
-  }, [resetNavigation, stepSignature]);
   const section = steps[navigation.step].section;
   const content = renderForm({
     formId: navigation.formId,
     step: navigation.step,
     section,
     advance: navigation.advance,
+    resetSteps: () => {
+      setNestedStepOpen(false);
+      navigation.reset();
+    },
     onFormStepChange: setNestedStepOpen
   });
 
