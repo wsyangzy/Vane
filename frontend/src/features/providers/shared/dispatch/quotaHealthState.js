@@ -7,6 +7,27 @@ export function healthGroupSummary(candidates) {
   return { tone: worst?.tone || 'success', label: issues.length ? `${issues.length} 个需关注` : '全部正常', reason: [...new Set(issues.map((state) => state.reason).filter(Boolean))].join('；') };
 }
 
+export function pendingRecoveryCandidates(channels, provider) {
+  const unique = new Map();
+  for (const channel of channels) {
+    for (const group of channel.groups) {
+      for (const candidate of group.candidates) {
+        const health = candidate.health || {};
+        if ((!health.coolingDown && !health.repairRequired) || health.reason === 'account_probe_in_progress') continue;
+        const target = [
+          provider || candidate.provider,
+          Number(candidate.channelId),
+          Number(candidate.groupId),
+          String(candidate.endpointId || ''),
+          String(candidate.upstreamModel || '').trim() || String(candidate.model || '').trim(),
+        ];
+        unique.set(JSON.stringify(target), candidate);
+      }
+    }
+  }
+  return [...unique.values()];
+}
+
 export function quotaGroupSummary(quotas, now = Date.now()) {
   if (!quotas.length) return { label: '待查询', description: '托管订阅', tone: 'muted', issue: '' };
   const states = quotas.map((quota) => quotaPresentation(quota, now));

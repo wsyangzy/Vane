@@ -7,7 +7,7 @@ import { dispatchRecoveryTarget, readCurrentDispatchCandidate, retryCurrentDispa
 import { blockageLabel, describeBlockageRecovery } from '@/features/requests/utils/blockage.js';
 import { describeFailureReason } from '@/features/requests/utils/failureSummary.js';
 import { candidateHealthPresentation, quotaPresentation } from './dispatchState.js';
-import { filterQuotaHealthChannels, healthGroupSummary, paginateQuotaHealthChannels, quotaGroupSummary, quotaHealthChannels } from './quotaHealthState.js';
+import { filterQuotaHealthChannels, healthGroupSummary, paginateQuotaHealthChannels, pendingRecoveryCandidates, quotaGroupSummary, quotaHealthChannels } from './quotaHealthState.js';
 import DispatchTabs from './DispatchTabs.jsx';
 import HealthCardGrid from './HealthCardGrid.jsx';
 import ManualBalanceDialog from './ManualBalanceDialog.jsx';
@@ -171,6 +171,38 @@ function HealthGroup({ provider, channel, group, busy, onHealthChange }) {
   </section>;
 }
 
+async function restorePendingCandidates(provider, candidates, onHealthChange, onProgress) {
+  let released = 0;
+  let waiting = 0;
+  let failed = 0;
+
+  for (const [index, candidate] of candidates.entries()) {
+    const target = dispatchRecoveryTarget(provider, candidate);
+    try {
+      const result = await retryCurrentDispatchCandidate(target, {
+        readRecovery: getDispatchRecovery,
+        retryCandidate: retryDispatchCandidate,
+      });
+      if (result.released) released++;
+      else waiting++;
+    } catch {
+      failed++;
+    }
+    onProgress(index + 1);
+  }
+
+  let refreshFailed = false;
+  if (released) {
+    try {
+      await onHealthChange?.();
+    } catch {
+      refreshFailed = true;
+    }
+  }
+
+  return { released, waiting, failed, refreshFailed };
+}
+
 export default function QuotaHealthWorkspace({ provider, channels, accounts, candidates, quotas, balances = [], endpoints = [], model, onModelChange, busy, onRead, onRefresh, onBalanceUpdate, onHealthChange, onPreview }) {
   const viewTabsId = useId();
   const [query, setQuery] = useState('');
@@ -179,31 +211,46 @@ export default function QuotaHealthWorkspace({ provider, channels, accounts, can
   const [quotaScope, setQuotaScope] = useState('subscriptions');
   const [healthScope, setHealthScope] = useState('issues');
   const [balanceDialog, setBalanceDialog] = useState(null);
+  const [batchRecovery, setBatchRecovery] = useState(null);
   const root = useRef(null);
   const resources = quotaHealthChannels(channels, accounts, quotas, candidates, endpoints, balances);
   const quotaChannels = filterQuotaHealthChannels(resources, 'quotas', query, { subscriptionsOnly: quotaScope === 'subscriptions' });
   const healthChannels = filterQuotaHealthChannels(resources, 'candidates', query, { issuesOnly: healthScope === 'issues' });
+  const pendingCandidates = pendingRecoveryCandidates(healthChannels, provider);
+  const batchWorking = Boolean(batchRecovery?.running);
+  const operationBusy = busy || batchWorking;
   const visibleGroups = quotaChannels.flatMap((channel) => channel.groups);
   const managedCount = visibleGroups.filter((group) => group.managed).length;
   const resourceCount = resources.reduce((total, channel) => total + channel.groups.length, 0);
   const issues = candidates.filter((candidate) => candidateHealthPresentation(candidate).tone !== 'success').length;
   const paginated = paginateQuotaHealthChannels(view === 'health' ? healthChannels : quotaChannels, page);
   const changePage = next => { setPage(next); root.current?.scrollIntoView({ block: 'start' }); };
+  const recoverFilteredCandidates = async () => {
+    const targets = pendingCandidates;
+    if (!targets.length || batchWorking) return;
+    setBatchRecovery({ running: true, done: 0, total: targets.length, message: '' });
+    const result = await restorePendingCandidates(provider, targets, onHealthChange, (done) => {
+      setBatchRecovery((current) => ({ ...current, done }));
+    });
+    const message = `已允许重试 ${result.released} 项，${result.waiting} 项仍需等待或处理，${result.failed} 项处理失败。${result.refreshFailed ? '状态刷新失败，请手动刷新。' : ''}`;
+    setBatchRecovery({ running: false, done: targets.length, total: targets.length, message });
+  };
   const viewTabs = [['health', <>健康与冷却<span className="qh-view-count" data-warning={issues > 0}>{issues ? `${issues} 项需关注` : `${candidates.length} 个候选`}</span></>, Activity], ['quota', <>额度与余额<span className="qh-view-count">{resourceCount} 个分组</span></>, Database]];
   return <div ref={root} className="quota-health-workspace">
     <div className="qh-view-switch"><DispatchTabs tabs={viewTabs} value={view} onChange={next => { setView(next); setPage(1); }} label="额度与健康视图" id={viewTabsId} /></div>
-    <div className="qh-toolbar"><label className="qh-search"><Search size={14} /><input aria-label="搜索额度与健康" placeholder={view === 'health' ? '搜索渠道、分组、模型或端点' : '搜索渠道、分组或额度'} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label><Button type="button" size="sm" variant="secondary" icon={RefreshCw} disabled={busy} onClick={onRead}>刷新状态</Button></div>
+    <div className="qh-toolbar"><label className="qh-search"><Search size={14} /><input aria-label="搜索额度与健康" placeholder={view === 'health' ? '搜索渠道、分组、模型或端点' : '搜索渠道、分组或额度'} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label><Button type="button" size="sm" variant="secondary" icon={RefreshCw} disabled={operationBusy} onClick={onRead}>刷新状态</Button></div>
     {view === 'quota' && <WorkspaceSection id={`${viewTabsId}-quota-panel`} labelledBy={`${viewTabsId}-quota-tab`} title="额度与余额" icon={Database} className="qh-quota-section" count={`${visibleGroups.length} / ${resourceCount} 个分组`} tools={<ScopeSwitch label="额度展示范围" value={quotaScope} onChange={next => { setQuotaScope(next); setPage(1); }} options={quotaScopes} />}>
-      {managedCount > 0 && <div className="qh-quota-controls"><label>订阅查询模型<input aria-label="主动查询的模型范围" placeholder="留空查询整体额度" value={model} disabled={busy} onChange={(event) => onModelChange(event.target.value)} /></label></div>}
+      {managedCount > 0 && <div className="qh-quota-controls"><label>订阅查询模型<input aria-label="主动查询的模型范围" placeholder="留空查询整体额度" value={model} disabled={operationBusy} onChange={(event) => onModelChange(event.target.value)} /></label></div>}
       {quotaChannels.length > 0 && <p className="qh-section-note">{quotaScope === 'subscriptions' ? '订阅额度来自供应商；查询失败保留历史快照。' : '手动余额按请求成本扣减，仅为本地估算。未提供额度不影响健康检查或调度。'}</p>}
-      <HealthCardGrid>{paginated.channels.map((channel) => <ResourceCard key={channel.id} channel={channel} kind="额度">{channel.groups.map((group) => group.managed ? <QuotaGroup key={group.id} channel={channel} group={group} model={model} busy={busy} onRefresh={onRefresh} /> : <ManualBalanceGroup key={group.id} channel={channel} group={group} busy={busy} onAction={setBalanceDialog} />)}</ResourceCard>)}</HealthCardGrid>
+      <HealthCardGrid>{paginated.channels.map((channel) => <ResourceCard key={channel.id} channel={channel} kind="额度">{channel.groups.map((group) => group.managed ? <QuotaGroup key={group.id} channel={channel} group={group} model={model} busy={operationBusy} onRefresh={onRefresh} /> : <ManualBalanceGroup key={group.id} channel={channel} group={group} busy={operationBusy} onAction={setBalanceDialog} />)}</ResourceCard>)}</HealthCardGrid>
       {!quotaChannels.length && <div className="qh-scope-empty"><CircleHelp size={15} /><span>{query ? quotaScope === 'subscriptions' ? '没有匹配的订阅账号。' : '没有匹配的额度或余额资源。' : quotaScope === 'subscriptions' ? '暂无订阅账号，中转余额可在全部资源中查看和设置。' : '暂无凭证分组，请先添加渠道资源。'}</span>{quotaScope === 'subscriptions' && <button type="button" className="qh-small-action" onClick={() => setQuotaScope('all')}><Layers size={12} />查看全部资源</button>}</div>}
     </WorkspaceSection>}
     {view === 'health' && <WorkspaceSection id={`${viewTabsId}-health-panel`} labelledBy={`${viewTabsId}-health-tab`} title="健康与冷却" icon={Activity} count={`${candidates.length} 个候选 · ${issues} 个需关注`} tools={<ScopeSwitch label="健康展示范围" value={healthScope} onChange={next => { setHealthScope(next); setPage(1); }} options={healthScopes} />}>
-      {healthChannels.length > 0 && <p className="qh-section-note">展开端点可查看当前原因与恢复条件；解除冷却后由后续请求验证。正常分组默认收起。</p>}
-      <HealthCardGrid>{paginated.channels.map((channel) => <ResourceCard key={channel.id} channel={channel} kind="健康">{channel.groups.map((group) => <HealthGroup key={group.id} provider={provider} channel={channel} group={group} busy={busy} onHealthChange={onHealthChange} />)}</ResourceCard>)}</HealthCardGrid>
+      {healthChannels.length > 0 && <div className="qh-batch-recovery"><p className="qh-section-note">展开端点可查看当前原因与恢复条件；解除冷却后由后续请求验证。正常分组默认收起。批量操作按当前搜索与健康范围处理。</p>{pendingCandidates.length > 0 && <Button type="button" variant="secondary" size="sm" icon={RotateCcw} loading={batchWorking} disabled={operationBusy} onClick={recoverFilteredCandidates}>{batchWorking ? `处理中 ${batchRecovery.done}/${batchRecovery.total}` : `批量恢复 ${pendingCandidates.length} 项`}</Button>}</div>}
+      {batchRecovery?.message && <p className="qh-batch-status" role="status">{batchRecovery.message}</p>}
+      <HealthCardGrid>{paginated.channels.map((channel) => <ResourceCard key={channel.id} channel={channel} kind="健康">{channel.groups.map((group) => <HealthGroup key={group.id} provider={provider} channel={channel} group={group} busy={operationBusy} onHealthChange={onHealthChange} />)}</ResourceCard>)}</HealthCardGrid>
       {!healthChannels.length && <div className="qh-scope-empty" data-tone={!query && candidates.length && !issues ? 'success' : 'muted'}>{!query && candidates.length && !issues ? <ShieldCheck size={15} /> : <CircleHelp size={15} />}<span>{query ? healthScope === 'issues' ? '当前搜索范围内没有异常候选。' : '没有匹配的候选。' : !candidates.length ? '尚无候选健康状态。' : healthScope === 'issues' ? '当前没有异常候选。' : '没有可展示的候选。'}</span></div>}
-      {healthChannels.length > 0 && <footer className="qh-health-footer"><p>近期负载按 1 小时半衰期衰减，同一账号共享负载。</p><Button type="button" size="sm" variant="ghost" icon={FlaskConical} disabled={busy} onClick={onPreview}>查看候选健康</Button></footer>}
+      {healthChannels.length > 0 && <footer className="qh-health-footer"><p>近期负载按 1 小时半衰期衰减，同一账号共享负载。</p><Button type="button" size="sm" variant="ghost" icon={FlaskConical} disabled={operationBusy} onClick={onPreview}>查看候选健康</Button></footer>}
     </WorkspaceSection>}
     {paginated.pages > 1 && <nav className="qh-pagination" aria-label={`${view === 'health' ? '健康' : '额度'}资源分页`}><span>第 {paginated.start}–{paginated.end} 个分组，共 {paginated.total} 个 · 每页 8 个</span><div><Button type="button" variant="ghost" size="sm" icon={ChevronLeft} aria-label="上一页资源" disabled={paginated.page === 1} onClick={() => changePage(paginated.page - 1)}>上一页</Button><span className="qh-page-number">{paginated.page} / {paginated.pages}</span><Button type="button" variant="ghost" size="sm" icon={ChevronRight} aria-label="下一页资源" disabled={paginated.page === paginated.pages} onClick={() => changePage(paginated.page + 1)}>下一页</Button></div></nav>}
     {balanceDialog && <ManualBalanceDialog provider={provider} {...balanceDialog} onSave={onBalanceUpdate} onClose={() => setBalanceDialog(null)} />}

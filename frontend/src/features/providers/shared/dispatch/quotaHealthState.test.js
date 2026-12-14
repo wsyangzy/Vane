@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterQuotaHealthChannels, healthGroupSummary, paginateQuotaHealthChannels, quotaGroupSummary, quotaHealthChannels } from './quotaHealthState.js';
+import { filterQuotaHealthChannels, healthGroupSummary, paginateQuotaHealthChannels, pendingRecoveryCandidates, quotaGroupSummary, quotaHealthChannels } from './quotaHealthState.js';
 
 test('quota summary separates current usage from stale or unknown windows without inventing an overall quota', () => {
   const now = Date.parse('2026-10-26T12:00:00Z');
@@ -32,6 +32,19 @@ test('health summary keeps hidden endpoint failures visible and uses the stronge
   assert.equal(summary.tone, 'danger');
   assert.match(summary.reason, /上游拒绝凭证/);
   assert.deepEqual(healthGroupSummary([candidates[0]]), { label: '全部正常', tone: 'success', reason: '' });
+});
+
+test('batch recovery includes cooling and repair candidates, excludes active probes, and deduplicates exact targets', () => {
+  const channels = [{ groups: [{ candidates: [
+    { channelId: 1, groupId: 2, endpointId: 'cooling', model: 'm1', health: { coolingDown: true } },
+    { channelId: 1, groupId: 2, endpointId: 'cooling', model: 'm1', health: { coolingDown: true } },
+    { channelId: 1, groupId: 2, endpointId: 'repair', upstreamModel: 'm2', model: 'm1', health: { repairRequired: true } },
+    { channelId: 1, groupId: 2, endpointId: 'probe', model: 'm1', health: { coolingDown: true, reason: 'account_probe_in_progress' } },
+    { channelId: 1, groupId: 2, endpointId: 'healthy', model: 'm1', health: {} },
+  ] }] }];
+
+  const pending = pendingRecoveryCandidates(channels, 'claude');
+  assert.deepEqual(pending.map((candidate) => candidate.endpointId), ['cooling', 'repair']);
 });
 
 test('pagination bounds large channels by groups without losing any group or separating its endpoints', () => {
