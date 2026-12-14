@@ -43,7 +43,12 @@ import {
 } from '@/services/wails/index.js';
 import {
   PRICING_SERVICE_TIERS,
+  OPENAI_PRICING_URL,
+  BATCH_FLEX_LABEL,
   serviceTierLabel,
+  hasPromptCaching,
+  usesCachedInputOnly,
+  pricingTierNote,
   emptyTierValues,
   tierValuesFromRecord,
   groupPricingsByModel,
@@ -52,6 +57,7 @@ import {
   buildTierPayloads
 } from './pricingGroups.js';
 import LongContextPricing from './LongContextPricing.jsx';
+import PricingRates from './PricingRates.jsx';
 import './pricing.css';
 
 // ============================================
@@ -86,7 +92,7 @@ const LONG_CONTEXT_FIELDS = {
 };
 const LONG_CONTEXT_PRICE_FIELDS = PRICE_FIELDS.codex.map(({ field, label }) => [LONG_CONTEXT_FIELDS[field], label]);
 const officialPricingURL = (provider) => provider === 'codex'
-  ? 'https://developers.openai.com/api/docs/pricing'
+  ? OPENAI_PRICING_URL
   : 'https://platform.claude.com/docs/en/about-claude/pricing';
 
 // 档位是定价的维度，一个模型可同时配置多份价格。
@@ -142,18 +148,42 @@ const PriceInput = ({ definition, field = definition.field, values, error, disab
   </div></Tooltip>;
 };
 
-const TierPriceFields = ({ provider, values, errors, onChange, onSuggestCache }) => {
+const TierPriceFields = ({ provider, modelName, serviceTier, values, errors, onChange, onSuggestCache }) => {
   const longContextEnabled = values.longContextThreshold > 0;
+  const pricing = { ...values, provider, modelName, serviceTier };
+  // 编辑期间保持字段位置，避免首次输入自定义写入价时卸载正在编辑的输入框。
+  const [cachedInputOnly] = useState(() => usesCachedInputOnly(pricing));
+  const promptCaching = !cachedInputOnly && hasPromptCaching(pricing);
+  const renderFields = (mapping) => {
+    const fields = priceFields(provider);
+    const renderInput = (definition) => {
+      const field = mapping?.[definition.field] || definition.field;
+      return <PriceInput key={definition.field} definition={definition} field={field} values={values} error={errors[field]} onChange={onChange} />;
+    };
+    if (provider !== 'codex') return <div className="pricing-fields-grid">{fields.map(renderInput)}</div>;
+    const writes = fields.filter(({ field }) => field.startsWith('cacheWrite')).map(renderInput);
+    return <div className="pricing-fields-grid">
+      {fields.filter(({ field }) => !field.startsWith('cache')).map(renderInput)}
+      {promptCaching && <h5 className="pricing-cache-heading">提示词缓存</h5>}
+      {fields.filter(({ field }) => field === 'cacheReadPrice').map(renderInput)}
+      {cachedInputOnly ? (
+        <details className="pricing-custom-writes">
+          <summary>自定义缓存写入单价</summary>
+          <div className="pricing-fields-grid">{writes}</div>
+        </details>
+      ) : writes}
+    </div>;
+  };
   return <div className="space-y-3">
     <section className="pricing-fields-section" data-provider={provider} aria-label="Token 单价">
       <header className="pricing-fields-heading"><h4>Token 单价 <small>USD / 100 万 Token</small></h4><button type="button" className="pricing-text-action" onClick={() => openExternalURL(officialPricingURL(provider))}><ExternalLink size={12} />官方定价</button></header>
-      <div className="pricing-fields-grid">{priceFields(provider).map((definition) => <PriceInput key={definition.field} definition={definition} values={values} error={errors[definition.field]} onChange={onChange} />)}</div>
+      {renderFields()}
       {provider === 'claude' && <div className="pricing-cache-helper"><Tooltip asChild content="按基础输入价计算：写入 5 分钟 ×1.25、1 小时 ×2、读取 ×0.1。部分模型倍率不同，请按官方或中转站报价调整。"><button type="button" className="pricing-text-action" onClick={onSuggestCache}><Sparkles size={12} />填入缓存参考价</button></Tooltip></div>}
     </section>
     {provider === 'codex' && <section className="pricing-fields-section" data-provider={provider} aria-label="长上下文定价">
       <header className="pricing-fields-heading"><div><h4>长上下文定价 <small>Long context</small></h4><p>仅超过输入阈值的请求使用这组单价</p></div><span className="pricing-context-state" data-enabled={longContextEnabled}>{longContextEnabled ? '已启用' : '未启用'}</span></header>
       <div className="pricing-threshold"><label htmlFor="pricing-context-threshold">输入阈值 <small>Token</small></label><input id="pricing-context-threshold" type="number" step="1" min="0" value={values.longContextThreshold} aria-invalid={Boolean(errors.longContextThreshold)} aria-describedby="pricing-context-threshold-help" onChange={(event) => onChange('longContextThreshold', Number(event.target.value) || 0)} /><p id="pricing-context-threshold-help">输入总量超过该值时启用，包含缓存输入；填 0 表示关闭。单价单位同上。</p>{errors.longContextThreshold && <p role="alert" className="pricing-threshold-error">{errors.longContextThreshold}</p>}</div>
-      {longContextEnabled && <div className="pricing-fields-grid">{PRICE_FIELDS.codex.map((definition) => <PriceInput key={definition.field} definition={definition} field={LONG_CONTEXT_FIELDS[definition.field]} values={values} error={errors[LONG_CONTEXT_FIELDS[definition.field]]} onChange={onChange} />)}</div>}
+      {longContextEnabled && renderFields(LONG_CONTEXT_FIELDS)}
     </section>}
   </div>;
 };
@@ -199,7 +229,7 @@ const PricingForm = ({ pricing, initialProvider = 'claude', onSave, onCancel, lo
   // errors: { modelName, submit, tiers: { '': { inputPrice: '...' } } }
   const [errors, setErrors] = useState({});
   const [activeTab, setActiveTab] = useState('basic');
-  const [discountTier, setDiscountTier] = useState('flex');
+  const [discountTier, setDiscountTier] = useState(formData.tiers.flex.enabled && !formData.tiers.batch.enabled ? 'flex' : 'batch');
 
   const handleChange = (field, value) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -322,7 +352,7 @@ const PricingForm = ({ pricing, initialProvider = 'claude', onSave, onCancel, lo
   const visibleFormTabs = [
     BASIC_TAB,
     ...(showTierTabs ? PRICING_SERVICE_TIERS.filter((t) => t.value !== 'batch') : PRICING_SERVICE_TIERS.filter((t) => t.value === ''))
-      .map(({ value, label }) => ({ key: tierTabKey(value), label: value === 'flex' ? 'Flex/Batch' : label, tier: value }))
+      .map(({ value, label }) => ({ key: tierTabKey(value), label: value === 'flex' ? BATCH_FLEX_LABEL : label, tier: value }))
   ];
 
   // 切到 Claude 时若正停留在档位 tab，回落到标准档，避免停在已隐藏的 tab 上
@@ -478,7 +508,7 @@ const PricingForm = ({ pricing, initialProvider = 'claude', onSave, onCancel, lo
 
             {formData.provider === 'codex' && (
               <p className="pricing-basic-wide pricing-form-note">
-                Speed 按请求的最终计费档位匹配；Flex/Batch 保留独立价格。缓存写入默认使用 30m，12h 需在凭证分组中启用分档计费。
+                速度按请求的最终计费档位匹配，批处理与弹性处理保留独立价格。缓存写入默认使用 30 分钟，12 小时需在凭证分组中启用分档计费。请以官网支持的模型和档位为准。
               </p>
             )}
               </div>
@@ -492,7 +522,7 @@ const PricingForm = ({ pricing, initialProvider = 'claude', onSave, onCancel, lo
               const tierEnabled = tier === '' || values.enabled;
               return (
                 <div key={tab.key} className="space-y-3">
-                  {tab.tier === 'flex' && <div className="pricing-tier-tabs" role="group" aria-label="Flex 或 Batch 价格">{['flex', 'batch'].map((value) => <button type="button" key={value} aria-pressed={discountTier === value} onClick={() => setDiscountTier(value)}>{serviceTierLabel(value)}</button>)}</div>}
+                  {tab.tier === 'flex' && <div className="pricing-tier-tabs" role="group" aria-label="批处理或弹性处理价格">{['batch', 'flex'].map((value) => <button type="button" key={value} aria-pressed={discountTier === value} onClick={() => setDiscountTier(value)}>{serviceTierLabel(value)}</button>)}</div>}
                   {tier === '' ? (
                     <p className="pricing-form-note">
                       标准档是该模型的兜底定价，始终生效；未单独配置的档位一律回落到这里计费。
@@ -528,7 +558,10 @@ const PricingForm = ({ pricing, initialProvider = 'claude', onSave, onCancel, lo
 
                   {tierEnabled && (
                     <TierPriceFields
+                      key={tier}
                       provider={formData.provider}
+                      modelName={formData.modelName}
+                      serviceTier={tier}
                       values={values}
                       errors={errors.tiers?.[tier] || {}}
                       onChange={(field, value) => handleTierChange(tier, field, value)}
@@ -646,6 +679,7 @@ const PricingCard = ({ group, onEdit, onDelete, onSetDefault }) => {
   const providerLabel = group.provider === 'codex' ? 'Codex' : 'Claude';
   const ProviderIcon = group.provider === 'codex' ? CodexLogo : ClaudeIcon;
   const fields = priceFields(group.provider);
+  const tierNote = pricingTierNote(pricing);
   return <article className="pricing-model-card" data-provider={group.provider} data-default={group.isDefault} aria-label={`${providerLabel} ${group.displayName || group.modelName} 定价`}>
     <header className="pricing-model-header">
       <div className="pricing-model-topline">
@@ -663,10 +697,11 @@ const PricingCard = ({ group, onEdit, onDelete, onSetDefault }) => {
       <p className="pricing-model-id">{group.modelName}</p>
       {group.description && <p className="pricing-model-description">{group.description}</p>}
     </header>
-    {speeds.length > 1 && <div className="pricing-tier-tabs" role="group" aria-label="Speed">{speeds.map((speed) => <button type="button" key={speed.key} aria-pressed={speed === selectedSpeed} onClick={() => setSelectedTier(speed.records[0].serviceTier)}>{speed.label}</button>)}</div>}
-    {selectedSpeed?.key === 'flex_batch' && selectedSpeed.records.length > 1 && <div className="pricing-tier-tabs" role="group" aria-label="Flex 或 Batch 价格">{selectedSpeed.records.map((record) => <button type="button" key={record.serviceTier} aria-pressed={record === pricing} onClick={() => setSelectedTier(record.serviceTier)}>{serviceTierLabel(record.serviceTier)}</button>)}</div>}
+    {speeds.length > 1 && <div className="pricing-tier-tabs" role="group" aria-label="速度">{speeds.map((speed) => <button type="button" key={speed.key} aria-pressed={speed === selectedSpeed} onClick={() => setSelectedTier(speed.records[0].serviceTier)}>{speed.label}</button>)}</div>}
+    {selectedSpeed?.key === 'flex_batch' && selectedSpeed.records.length > 1 && <div className="pricing-tier-tabs" role="group" aria-label="批处理或弹性处理价格">{selectedSpeed.records.map((record) => <button type="button" key={record.serviceTier} aria-pressed={record === pricing} onClick={() => setSelectedTier(record.serviceTier)}>{serviceTierLabel(record.serviceTier)}</button>)}</div>}
     <div className="pricing-rate-heading"><span>{records.length > 1 ? 'Token 单价' : serviceTierLabel(pricing.serviceTier || '')}</span><span>USD / 100 万 Token</span></div>
-    <dl className="pricing-rate-list">{fields.map(({ field, label }) => <div key={field} data-field={field}><dt>{label}</dt><dd><span>$</span>{pricing[field] ?? '—'}</dd></div>)}</dl>
+    <PricingRates pricing={pricing} fields={fields} />
+    {tierNote && <p className="pricing-tier-note">{tierNote}</p>}
     {group.provider === 'codex' && pricing.longContextThreshold > 0 && <LongContextPricing key={pricing.serviceTier} pricing={pricing} fields={fields} fieldMapping={LONG_CONTEXT_FIELDS} modelName={group.modelName} speedLabel={serviceTierLabel(pricing.serviceTier || '')} />}
     <footer className="pricing-model-footer"><span className="pricing-model-footer-label">{records.length > 1 ? <span>{records.length} 个计费档位</span> : !group.isDefault && '标准定价'}</span><span>更新于 {group.updatedAt || '—'}</span></footer>
   </article>;

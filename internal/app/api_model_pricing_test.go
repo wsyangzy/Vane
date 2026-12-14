@@ -79,14 +79,21 @@ func TestGPT62PricesBackfillAfterEarlierCatalogAndRespectLaterEdits(t *testing.T
 	require.NoError(t, err)
 	var earlierRows []*pricingstore.ModelPricingRecord
 	for _, row := range catalog.Records {
-		if row.ModelName != "gpt-6.2-astra" && row.ModelName != "gpt-6.2-sol" {
+		if row.ModelName != "gpt-6.2-astra" && row.ModelName != "gpt-6.2-sol" && row.ModelName != "gpt-6.3-astra" {
 			earlierRows = append(earlierRows, row)
 		}
 	}
-	_, err = st.BackfillOfficialPrices(ctx, "openai_prices_2026-10-30", earlierRows)
+	_, err = st.BackfillOfficialPrices(ctx, "openai_prices_2026-10-30", earlierRows, nil)
 	require.NoError(t, err)
+	require.NoError(t, st.DeleteTier(ctx, "codex", "gpt-6.1-sol", "ultrafast"))
 	a := &App{storeDB: adapter.GetWriteDB(), logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	a.setupModelPricingStore()
+	disabled, err := st.GetTier(ctx, "codex", "gpt-6.1-sol", "ultrafast")
+	require.NoError(t, err)
+	require.Nil(t, disabled)
+	newest, err := st.GetTier(ctx, "codex", "gpt-6.3-astra", "")
+	require.NoError(t, err)
+	require.NotNil(t, newest)
 	for _, model := range []string{"gpt-6.2-astra", "gpt-6.2-sol"} {
 		for _, tier := range []string{"", "batch", "fast", "ultrafast"} {
 			got, err := st.GetTier(ctx, "codex", model, tier)
@@ -106,6 +113,81 @@ func TestGPT62PricesBackfillAfterEarlierCatalogAndRespectLaterEdits(t *testing.T
 	ultra, err := st.GetTier(ctx, "codex", "gpt-6.2-astra", "ultrafast")
 	require.NoError(t, err)
 	require.Nil(t, ultra, "restart must preserve a user's disabled tier")
+}
+
+func TestGPT63CatalogUpgradeRefreshesOnlyUnmodifiedSol56Prices(t *testing.T) {
+	adapter, err := storage.NewSQLiteAdapter(storage.DatabaseConfig{DatabasePath: filepath.Join(t.TempDir(), "gpt63-upgrade.db")})
+	require.NoError(t, err)
+	require.NoError(t, adapter.Open())
+	defer adapter.Close()
+	require.NoError(t, adapter.InitSchema())
+	ctx := context.Background()
+	st := pricingstore.NewSQLiteModelPricingStore(adapter.GetWriteDB())
+	catalog, err := pricingservice.OpenAIPriceCatalog()
+	require.NoError(t, err)
+	rows := catalog.PreviousRecords
+	for _, row := range catalog.Records {
+		if row.ModelName != "gpt-6.3-astra" && row.ModelName != "gpt-5.6-sol" {
+			rows = append(rows, row)
+		}
+	}
+	for _, row := range rows {
+		row.Description = "OpenAI 官方价格 · 2026-11-18"
+	}
+	_, err = st.BackfillOfficialPrices(ctx, "openai_prices_2026-11-18", rows, nil)
+	require.NoError(t, err)
+	require.NoError(t, st.DeleteTier(ctx, "codex", "gpt-6.2-astra", "ultrafast"))
+	require.NoError(t, st.DeleteTier(ctx, "codex", "gpt-5.6-sol", "flex"))
+	cleared, err := st.GetTier(ctx, "codex", "gpt-6.2-sol", "")
+	require.NoError(t, err)
+	cleared.CacheWritePrice12h = 0
+	require.NoError(t, st.Update(ctx, cleared))
+	custom, err := st.GetTier(ctx, "codex", "gpt-5.6-sol", "fast")
+	require.NoError(t, err)
+	custom.InputPrice = 7
+	custom.Description = "自定义价格"
+	require.NoError(t, st.Update(ctx, custom))
+	a := &App{storeDB: adapter.GetWriteDB(), logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	a.setupModelPricingStore()
+	for _, tier := range []string{"", "batch", "fast"} {
+		got, err := st.GetTier(ctx, "codex", "gpt-6.3-astra", tier)
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		require.Equal(t, int64(272000), got.LongContextThreshold)
+	}
+	for _, tier := range []string{"", "batch"} {
+		got, err := st.GetTier(ctx, "codex", "gpt-5.6-sol", tier)
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		require.Equal(t, "OpenAI 官方价格 · "+catalog.AsOf, got.Description)
+		factor := 1.0
+		if tier != "" {
+			factor = .5
+		}
+		require.Equal(t, 5*factor, got.InputPrice)
+		require.Equal(t, 30*factor, got.OutputPrice)
+		require.Equal(t, 12.5*factor, got.CacheWritePrice12h)
+		require.Equal(t, 45*factor, got.LongContextOutputPrice)
+	}
+	disabled, err := st.GetTier(ctx, "codex", "gpt-6.2-astra", "ultrafast")
+	require.NoError(t, err)
+	require.Nil(t, disabled)
+	disabled, err = st.GetTier(ctx, "codex", "gpt-5.6-sol", "flex")
+	require.NoError(t, err)
+	require.Nil(t, disabled)
+	cleared, err = st.GetTier(ctx, "codex", "gpt-6.2-sol", "")
+	require.NoError(t, err)
+	require.Zero(t, cleared.CacheWritePrice12h)
+	got, err := st.GetTier(ctx, "codex", "gpt-5.6-sol", "fast")
+	require.NoError(t, err)
+	require.Equal(t, 7.0, got.InputPrice)
+	require.Equal(t, 40.0, got.OutputPrice, "a customized price row must remain intact")
+	require.Equal(t, "自定义价格", got.Description)
+	require.NoError(t, st.DeleteTier(ctx, "codex", "gpt-6.3-astra", "fast"))
+	a.setupModelPricingStore()
+	got, err = st.GetTier(ctx, "codex", "gpt-6.3-astra", "fast")
+	require.NoError(t, err)
+	require.Nil(t, got, "restarting must not recreate a disabled tier")
 }
 
 func TestClaudePricesBackfillAfterEarlierCatalogsPreservesExistingPrices(t *testing.T) {

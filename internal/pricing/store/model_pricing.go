@@ -23,7 +23,7 @@ type ModelPricingRecord struct {
 	// 天然会重叠，而档位是模型的固有属性（OpenAI 官方定价即按 model × tier 组织）。
 	ModelName   string `json:"model_name"`   // 模型名称（如 claude-sonnet-4-20250514）
 	Provider    string `json:"provider"`     // 提供商标识: claude/codex
-	ServiceTier string `json:"service_tier"` // 服务档位: ""(标准/兜底) / batch / flex / fast
+	ServiceTier string `json:"service_tier"` // 服务档位: ""(标准/兜底) / fast / ultrafast / batch / flex
 
 	// 定价信息 (USD per 1M tokens)
 	InputPrice                 float64 `json:"input_price"`                    // 输入价格
@@ -49,7 +49,7 @@ type ModelPricingRecord struct {
 
 // ModelPricingStore 定义模型定价存储接口
 type ModelPricingStore interface {
-	BackfillOfficialPrices(context.Context, string, []*ModelPricingRecord) (int, error)
+	BackfillOfficialPrices(context.Context, string, []*ModelPricingRecord, *CatalogUpgrade) (int, error)
 	// CRUD 操作
 	Create(ctx context.Context, record *ModelPricingRecord) (*ModelPricingRecord, error)
 	Get(ctx context.Context, modelName string) (*ModelPricingRecord, error)

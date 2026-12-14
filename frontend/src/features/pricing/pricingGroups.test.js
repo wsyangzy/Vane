@@ -8,14 +8,25 @@ import {
   buildTierPayloads,
   emptyTierValues,
   tierValuesFromRecord,
-  serviceTierLabel
+  serviceTierLabel,
+  hasPromptCaching,
+  usesCachedInputOnly,
+  pricingDisplayValue,
+  pricingTierNote
 } from './pricingGroups.js';
 
-test('基础定价的默认档位显示为 Standard，保存值仍为空档位', () => {
-  assert.equal(serviceTierLabel(''), 'Standard');
+test('速度档位使用官方中文名称，保存值保持不变', () => {
+  assert.deepEqual(['', 'fast', 'ultrafast', 'batch', 'flex'].map(serviceTierLabel), ['标准', '快速', '超快速', '批处理', '弹性处理']);
 });
 
-test('Speed 聚合保留 Flex 与 Batch 独立价格，并包含 Ultrafast', () => {
+test('仅有批处理或弹性处理时只显示该档位', () => {
+  for (const [tier, label] of [['batch', '批处理'], ['flex', '弹性处理']]) {
+    const groups = groupPricingSpeeds([{ serviceTier: tier }, { serviceTier: '' }]);
+    assert.deepEqual(groups.map((g) => g.label), ['标准', label]);
+  }
+});
+
+test('速度聚合保留批处理和弹性处理的独立价格，并包含超快速', () => {
   const groups = groupPricingSpeeds([
     { serviceTier: '', inputPrice: 2 },
     { serviceTier: 'flex', inputPrice: 1 },
@@ -23,8 +34,39 @@ test('Speed 聚合保留 Flex 与 Batch 独立价格，并包含 Ultrafast', () 
     { serviceTier: 'fast', inputPrice: 4 },
     { serviceTier: 'ultrafast', inputPrice: 12 }
   ]);
-  assert.deepEqual(groups.map((g) => g.label), ['Standard', 'Flex/Batch', 'Fast', 'Ultrafast']);
-  assert.deepEqual(groups[1].records.map((r) => [r.serviceTier, r.inputPrice]), [['flex', 1], ['batch', .8]]);
+  assert.deepEqual(groups.map((g) => g.label), ['标准', '快速', '超快速', '批处理/弹性处理']);
+  assert.deepEqual(groups[3].records.map((r) => [r.serviceTier, r.inputPrice]), [['flex', 1], ['batch', .8]]);
+});
+
+test('提示词缓存按官方模型能力展示，旧模型保持缓存输入，自定义写入仍可展示', () => {
+  const pricing = (modelName, overrides = {}) => ({ provider: 'codex', modelName, serviceTier: '', ...overrides });
+  for (const model of ['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.4-pro']) {
+    assert.equal(hasPromptCaching(pricing(model)), true, model);
+  }
+  assert.equal(hasPromptCaching(pricing('gpt-5.4', { serviceTier: 'fast' })), true);
+  for (const model of ['gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-5.2', 'gpt-4.1']) {
+    assert.equal(hasPromptCaching(pricing(model)), false, model);
+    assert.equal(usesCachedInputOnly(pricing(model)), true, model);
+  }
+  assert.equal(usesCachedInputOnly(pricing('custom')), false);
+  assert.equal(usesCachedInputOnly(pricing('gpt-5.4-mini', { cacheWritePrice30m: 1 })), false);
+  assert.equal(hasPromptCaching(pricing('custom', { cacheWritePrice30m: 1 })), true);
+  assert.equal(hasPromptCaching({ provider: 'claude', cacheWritePrice30m: 1 }), false);
+});
+
+test('官网未提供的缓存价格显示缺项，自定义单价和有效零价保持可见', () => {
+  const pricing = { provider: 'codex', modelName: 'gpt-5.5-pro', cacheReadPrice: 0, cacheWritePrice30m: 0 };
+  assert.equal(pricingDisplayValue(pricing, 'cacheReadPrice'), null);
+  assert.equal(pricingDisplayValue(pricing, 'cacheWritePrice30m'), null);
+  assert.equal(pricingDisplayValue({ ...pricing, cacheReadPrice: .3 }, 'cacheReadPrice'), .3);
+  assert.equal(pricingDisplayValue({ ...pricing, modelName: 'custom' }, 'cacheReadPrice'), 0);
+  assert.equal(pricingDisplayValue({ ...pricing, modelName: 'gpt-6.3-astra' }, 'cacheReadPrice'), 0);
+});
+
+test('超快速优惠说明只用于官网指定的模型和档位', () => {
+  assert.match(pricingTierNote({ provider: 'codex', modelName: 'gpt-6.2-astra', serviceTier: 'ultrafast' }), /2027 年 2 月 28 日/);
+  assert.equal(pricingTierNote({ provider: 'codex', modelName: 'gpt-6.3-astra', serviceTier: 'ultrafast' }), '');
+  assert.equal(pricingTierNote({ provider: 'codex', modelName: 'gpt-6.2-sol', serviceTier: 'fast' }), '');
 });
 
 test('保存档位计划携带 30m、12h 和长上下文写入价格', () => {
@@ -57,8 +99,8 @@ test('模型搜索按模型 ID 或显示名称匹配，忽略大小写和首尾�
     row({ id: 2, modelName: 'gpt-6.2-astra', serviceTier: 'fast' }),
     row({ id: 3, modelName: 'gpt-6.2-sol', displayName: '每日助手' })
   ]);
-  assert.deepEqual(filterPricingGroups(groups, 'all', '  GPT-6.2-ASTRA  '), [groups[0]]);
-  assert.deepEqual(filterPricingGroups(groups, 'all', '每日助手'), [groups[1]]);
+  assert.deepEqual(filterPricingGroups(groups, 'all', '  GPT-6.2-ASTRA  ').map((g) => g.modelName), ['gpt-6.2-astra']);
+  assert.deepEqual(filterPricingGroups(groups, 'all', '每日助手').map((g) => g.modelName), ['gpt-6.2-sol']);
   assert.equal(filterPricingGroups(groups, 'all', 'gpt 6.2 astra')[0].tiers.length, 1);
 });
 
@@ -68,8 +110,8 @@ test('模型搜索与 provider 筛选叠加；清空搜索恢复当前 provider 
     row({ id: 2, modelName: 'gpt-6.2-sol', provider: 'codex' }),
     row({ id: 3, modelName: 'gpt-6.2-astra', provider: 'codex' })
   ]);
-  assert.deepEqual(filterPricingGroups(groups, 'codex', 'sol'), [groups[1]]);
-  assert.deepEqual(filterPricingGroups(groups, 'codex', '  '), groups.slice(1));
+  assert.deepEqual(filterPricingGroups(groups, 'codex', 'sol').map((g) => g.modelName), ['gpt-6.2-sol']);
+  assert.deepEqual(filterPricingGroups(groups, 'codex', '  '), groups.filter((g) => g.provider === 'codex'));
   assert.deepEqual(filterPricingGroups(groups, 'all', ''), groups);
   assert.deepEqual(filterPricingGroups(groups, 'all', 'unknown-model'), []);
 });
@@ -96,9 +138,58 @@ test('两侧同名模型不会并成一张卡片（跨 provider 数据隔离）'
     row({ id: 2, modelName: 'MiniMax-M2', provider: 'codex', inputPrice: 1 })
   ]);
 
-  assert.deepEqual(groups.map((g) => g.key), ['claude::MiniMax-M2', 'codex::MiniMax-M2']);
-  assert.equal(groups[0].standard.inputPrice, 3);
-  assert.equal(groups[1].standard.inputPrice, 1);
+  assert.deepEqual(groups.map((g) => g.key), ['codex::MiniMax-M2', 'claude::MiniMax-M2']);
+  assert.equal(groups.find((g) => g.provider === 'claude').standard.inputPrice, 3);
+  assert.equal(groups.find((g) => g.provider === 'codex').standard.inputPrice, 1);
+});
+
+test('模型按最近新增或修改时间倒序展示，默认模型遵循相同排序', () => {
+  const groups = groupPricingsByModel([
+    row({ id: 1, modelName: 'default', isDefault: true, createdAt: '2026-09-01', updatedAt: '2026-09-02' }),
+    row({ id: 9, modelName: 'new', createdAt: '2026-12-14T10:00:00+08:00', updatedAt: '' }),
+    row({ id: 3, modelName: 'edited', createdAt: '2026-10-01', updatedAt: '2026-12-14T10:01:00+08:00' }),
+    row({ id: 10, modelName: 'newer', createdAt: '2026-12-14T10:02:00+08:00', updatedAt: '2026-09-01' })
+  ]);
+  assert.deepEqual(groups.map((g) => g.modelName), ['newer', 'edited', 'new', 'default']);
+  assert.equal(groups[0].updatedAt, '2026-12-14T10:02:00+08:00');
+});
+
+test('任一档位最近新增或修改都会更新模型排序和卡片更新时间，保留标准档元信息', () => {
+  const records = [
+    row({ id: 1, modelName: 'tier-edited', displayName: '标准档名称', updatedAt: '2026-10-01' }),
+    row({ id: 2, modelName: 'tier-edited', serviceTier: 'fast', displayName: '档位名称', updatedAt: '2026-12-14T10:02:00Z' }),
+    row({ id: 3, modelName: 'tier-added', updatedAt: '2026-10-01' }),
+    row({ id: 4, modelName: 'tier-added', serviceTier: 'batch', createdAt: '2026-12-14T10:01:00Z', updatedAt: '' }),
+    row({ id: 5, modelName: 'standard-edited', updatedAt: '2026-12-14T10:00:00Z' })
+  ];
+  const original = structuredClone(records);
+  const groups = groupPricingsByModel(records);
+  assert.deepEqual(groups.map((g) => g.modelName), ['tier-edited', 'tier-added', 'standard-edited']);
+  assert.equal(groups[0].displayName, '标准档名称');
+  assert.equal(groups[0].updatedAt, '2026-12-14T10:02:00Z');
+  assert.equal(groups[1].updatedAt, '2026-12-14T10:01:00Z');
+  assert.deepEqual(records, original);
+});
+
+test('排序按实际时间比较时区，同一时刻按最新记录 ID 倒序并保持完全相同的顺序稳定', () => {
+  const groups = groupPricingsByModel([
+    row({ id: 1, modelName: 'same-time-older', updatedAt: '2026-12-14T10:00:00+08:00' }),
+    row({ id: 2, modelName: 'actually-older', updatedAt: '2026-12-14T10:30:00+09:00' }),
+    row({ id: 3, modelName: 'same-time-newer', updatedAt: '2026-12-14T02:00:00Z' }),
+    row({ id: 3, modelName: 'stable', updatedAt: '2026-12-14T02:00:00Z' })
+  ]);
+  assert.deepEqual(groups.map((g) => g.modelName), ['same-time-newer', 'stable', 'same-time-older', 'actually-older']);
+});
+
+test('无有效时间的模型排在最后，同样按记录 ID 倒序', () => {
+  const groups = groupPricingsByModel([
+    row({ id: 3, modelName: 'invalid', updatedAt: 'invalid', createdAt: '0001-01-01T00:00:00Z' }),
+    row({ id: 1, modelName: 'valid', updatedAt: '2026-12-14' }),
+    row({ id: 4, modelName: 'missing', updatedAt: null, createdAt: null })
+  ]);
+  assert.deepEqual(groups.map((g) => g.modelName), ['valid', 'missing', 'invalid']);
+  assert.equal(groups[1].updatedAt, '');
+  assert.equal(groups[2].updatedAt, '');
 });
 
 test('标准档缺失的历史脏数据仍可见可编辑', () => {

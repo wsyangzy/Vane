@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
 import { usePresence } from '@/shared/hooks/usePresence.js';
+import PricingRates from './PricingRates.jsx';
 
 const LongContextPricing = ({ pricing, fields, fieldMapping, modelName, speedLabel }) => {
   const [open, setOpen] = useState(false);
@@ -83,7 +84,7 @@ const LongContextPricing = ({ pricing, fields, fieldMapping, modelName, speedLab
           <div><h4 id={`${panelId}-title`}>{modelName} · 长上下文单价</h4><p id={`${panelId}-context`}>{speedLabel} · &gt; {pricing.longContextThreshold.toLocaleString()} Token · USD / 100 万 Token</p></div>
           <button type="button" aria-label="关闭长上下文单价" onClick={() => { setOpen(false); triggerRef.current.focus({ preventScroll: true }); }}><X size={14} /></button>
         </header>
-        <dl className="pricing-rate-list">{fields.map(({ field, label }) => <div key={field} data-field={field}><dt>{label}</dt><dd><span>$</span>{pricing[fieldMapping[field]] ?? '—'}</dd></div>)}</dl>
+        <PricingRates pricing={pricing} fields={fields} fieldMapping={fieldMapping} />
       </div>, document.body
     )}
   </>;

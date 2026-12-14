@@ -19,9 +19,12 @@ var claudePrices []byte
 var claudeCompatiblePrices []byte
 
 type OfficialPriceCatalog struct {
-	Source  string                             `json:"source"`
-	AsOf    string                             `json:"as_of"`
-	Records []*pricingstore.ModelPricingRecord `json:"records"`
+	Source          string                             `json:"source"`
+	AsOf            string                             `json:"as_of"`
+	Records         []*pricingstore.ModelPricingRecord `json:"records"`
+	FirstCatalog    string                             `json:"first_catalog,omitempty"`
+	ModelsAdded     map[string][]string                `json:"models_added,omitempty"`
+	PreviousRecords []*pricingstore.ModelPricingRecord `json:"previous_records,omitempty"`
 }
 
 func OpenAIPriceCatalog() (OfficialPriceCatalog, error) {
@@ -45,7 +48,18 @@ func (s *ModelPricingService) BackfillOfficialPrices(ctx context.Context) (int, 
 	if err != nil {
 		return 0, err
 	}
-	return s.store.BackfillOfficialPrices(ctx, "openai_prices_"+catalog.AsOf, catalog.Records)
+	const prefix = "openai_prices_"
+	upgrade := &pricingstore.CatalogUpgrade{
+		FirstVersion:    prefix + catalog.FirstCatalog,
+		ModelVersions:   make(map[string]string),
+		PreviousRecords: catalog.PreviousRecords,
+	}
+	for date, models := range catalog.ModelsAdded {
+		for _, model := range models {
+			upgrade.ModelVersions[model] = prefix + date
+		}
+	}
+	return s.store.BackfillOfficialPrices(ctx, prefix+catalog.AsOf, catalog.Records, upgrade)
 }
 
 func ClaudePriceCatalog() (OfficialPriceCatalog, error) {
@@ -68,7 +82,7 @@ func (s *ModelPricingService) BackfillClaudePrices(ctx context.Context) (int, er
 	if err != nil {
 		return 0, err
 	}
-	return s.store.BackfillOfficialPrices(ctx, "claude_prices_"+catalog.AsOf, catalog.Records)
+	return s.store.BackfillOfficialPrices(ctx, "claude_prices_"+catalog.AsOf, catalog.Records, nil)
 }
 
 // ClaudeCompatiblePriceCatalog contains models commonly reached through the
@@ -94,5 +108,5 @@ func (s *ModelPricingService) BackfillClaudeCompatiblePrices(ctx context.Context
 	if err != nil {
 		return 0, err
 	}
-	return s.store.BackfillOfficialPrices(ctx, "claude_compatible_prices_"+catalog.AsOf, catalog.Records)
+	return s.store.BackfillOfficialPrices(ctx, "claude_compatible_prices_"+catalog.AsOf, catalog.Records, nil)
 }

@@ -11,7 +11,7 @@ import (
 func TestBundledOpenAIPricesCoverPublishedSpeedsAndCacheWrites(t *testing.T) {
 	catalog, err := OpenAIPriceCatalog()
 	require.NoError(t, err)
-	require.Equal(t, "2026-11-18", catalog.AsOf)
+	require.Equal(t, "2026-12-14", catalog.AsOf)
 	seen := map[string]bool{}
 	flagship := map[string][]float64{}
 	gpt62 := map[string]*pricingstore.ModelPricingRecord{}
@@ -27,7 +27,7 @@ func TestBundledOpenAIPricesCoverPublishedSpeedsAndCacheWrites(t *testing.T) {
 		if row.ModelName == "gpt-6.1-sol" {
 			flagship[row.ServiceTier] = []float64{row.InputPrice, row.OutputPrice, row.CacheReadPrice, row.CacheWritePrice30m, row.CacheWritePrice12h}
 		}
-		if row.ModelName == "gpt-6.2-astra" || row.ModelName == "gpt-6.2-sol" {
+		if row.ModelName == "gpt-6.2-astra" || row.ModelName == "gpt-6.2-sol" || row.ModelName == "gpt-6.3-astra" {
 			gpt62[row.ModelName+"/"+row.ServiceTier] = row
 		}
 	}
@@ -36,6 +36,9 @@ func TestBundledOpenAIPricesCoverPublishedSpeedsAndCacheWrites(t *testing.T) {
 		"fast": {4, 20, .2, 5, 10}, "ultrafast": {12, 60, .6, 15, 30},
 	}, flagship)
 	for key, expected := range map[string][]float64{
+		"gpt-6.3-astra/":          {8, 40, .4, 10, 20, 16, 60, .8, 20, 40},
+		"gpt-6.3-astra/batch":     {4, 20, .2, 5, 10, 8, 30, .4, 10, 20},
+		"gpt-6.3-astra/fast":      {16, 80, .8, 20, 40, 32, 120, 1.6, 40, 80},
 		"gpt-6.2-astra/":          {8, 40, .4, 10, 20, 16, 60, .8, 20, 40},
 		"gpt-6.2-sol/":            {2, 10, .1, 2.5, 5, 4, 15, .2, 5, 10},
 		"gpt-6.2-astra/batch":     {4, 20, .2, 5, 10, 8, 30, .4, 10, 20},
@@ -55,6 +58,33 @@ func TestBundledOpenAIPricesCoverPublishedSpeedsAndCacheWrites(t *testing.T) {
 		}, key)
 	}
 	require.False(t, seen["codex/gpt-5/ultrafast"], "do not fabricate unsupported speed prices")
+	require.False(t, seen["codex/gpt-6.3-astra/ultrafast"])
+	require.False(t, seen["codex/gpt-6.3-astra/flex"])
+}
+
+func TestBundledSol56PricesMatchUpdatedOfficialRates(t *testing.T) {
+	catalog, err := OpenAIPriceCatalog()
+	require.NoError(t, err)
+	expected := map[string][]float64{
+		"":      {5, 30, .5, 6.25, 12.5, 10, 45, 1, 12.5, 25},
+		"fast":  {10, 60, 1, 12.5, 25, 20, 90, 2, 25, 50},
+		"batch": {2.5, 15, .25, 3.125, 6.25, 5, 22.5, .5, 6.25, 12.5},
+		"flex":  {2.5, 15, .25, 3.125, 6.25, 5, 22.5, .5, 6.25, 12.5},
+	}
+	for _, row := range catalog.Records {
+		if row.ModelName != "gpt-5.6-sol" {
+			continue
+		}
+		require.Equal(t, int64(272000), row.LongContextThreshold)
+		require.Equal(t, expected[row.ServiceTier], []float64{
+			row.InputPrice, row.OutputPrice, row.CacheReadPrice, row.CacheWritePrice30m, row.CacheWritePrice12h,
+			row.LongContextInputPrice, row.LongContextOutputPrice, row.LongContextCacheReadPrice,
+			row.LongContextCacheWritePrice, row.LongContextCacheWritePrice12h,
+		})
+		delete(expected, row.ServiceTier)
+	}
+	require.Empty(t, expected)
+	require.Len(t, catalog.PreviousRecords, 4)
 }
 
 func TestBundledClaudeFable52PricesMatchOfficialStandardRates(t *testing.T) {
