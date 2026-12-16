@@ -4,6 +4,7 @@
 // ============================================
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { windowVisibility } from '@/services/wails/windowVisibility.js';
 
 /**
  * useAutoRefresh Hook - 管理自动刷新逻辑（优化版）
@@ -24,7 +25,7 @@ export const useAutoRefresh = (onRefresh) => {
   const [refreshInterval, setRefreshInterval] = useState(5);
 
   // 页面可见性状态
-  const [isPageVisible, setIsPageVisible] = useState(!document.hidden);
+  const [isPageVisible, setIsPageVisible] = useState(!windowVisibility.hidden);
 
   // 使用 useRef 存储定时器,避免闭包问题
   const timerRef = useRef(null);
@@ -53,7 +54,7 @@ export const useAutoRefresh = (onRefresh) => {
   // 监听页面可见性变化
   useEffect(() => {
     const handleVisibilityChange = () => {
-      const visible = !document.hidden;
+      const visible = !windowVisibility.hidden;
       setIsPageVisible(visible);
 
       // 页面重新可见时立即刷新一次（获取最新数据）
@@ -62,10 +63,10 @@ export const useAutoRefresh = (onRefresh) => {
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    windowVisibility.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      windowVisibility.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [refreshInterval]);
 

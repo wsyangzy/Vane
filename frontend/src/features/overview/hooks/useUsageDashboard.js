@@ -1,6 +1,7 @@
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { usageDashboardCache as cache, usageDashboardQueryKey, USAGE_CACHE_MAX_AGE } from '@/services/wails/usage-dashboard-cache.js';
 import { ensureUsageCacheSettings } from '@/services/wails/cache.js';
+import { startVisibleInterval } from '@/services/wails/windowVisibility.js';
 
 export default function useUsageDashboard(query, interval) {
   const [result, setResult] = useState(null);
@@ -39,8 +40,8 @@ export default function useUsageDashboard(query, interval) {
     const pending = sequence.current;
     // A short delay combines rapid date clicks before starting desktop work.
     const initial = setTimeout(load, query.search ? 250 : query.day ? 80 : 0);
-    const timer = interval > 0 ? setInterval(() => { if (!document.hidden) load({ force: true }); }, interval * 1000) : null;
-    return () => { ++pending.value; clearTimeout(initial); clearInterval(timer); };
+    const stopRefresh = startVisibleInterval(() => load({ force: true }), interval * 1000);
+    return () => { ++pending.value; clearTimeout(initial); stopRefresh?.(); };
   }, [load, interval, query.search, query.day]);
   const cached = cache.peek(JSON.parse(key));
   const current = result?.key === key ? result : cached && { key, data: cached.data };

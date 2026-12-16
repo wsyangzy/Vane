@@ -7,10 +7,9 @@ import (
 )
 
 func (a *App) setupEventBridges() {
-	// 注意：当前 EventBus 实现不支持订阅回调
-	// 我们使用定时轮询来更新前端状态
+	// EventBus 当前不支持桌面 UI 订阅回调，使用低频兜底推送。
 	a.runResilientGoroutine("event-bridge", func() {
-		ticker := time.NewTicker(2 * time.Second)
+		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 
 		for {
@@ -24,7 +23,7 @@ func (a *App) setupEventBridges() {
 				window := a.window
 				a.mu.RUnlock()
 
-				if running && window != nil {
+				if running && window != nil && window.IsVisible() && !window.IsMinimised() {
 					a.emitSystemStatus()
 					a.emitUsageUpdate()
 				}

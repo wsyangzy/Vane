@@ -143,8 +143,7 @@ const Header = ({ activeTab, onTabChange, connectionStatus = 'connected', proxyS
   const disconnectedStatus = isDisconnected
     ? {
         color: 'bg-amber-500',
-        text: connectionStatus === 'connecting' ? '连接中...' : '事件通道断开',
-        ping: connectionStatus === 'connecting'
+        text: connectionStatus === 'connecting' ? '连接中...' : '事件通道断开'
       }
     : null;
 
@@ -188,25 +187,15 @@ const Header = ({ activeTab, onTabChange, connectionStatus = 'connected', proxyS
 
         {/* 右侧：状态指示器 + 头像 */}
         <div className="flex min-w-0 items-center justify-end gap-3">
-          {/* 连接状态 */}
+          {/* 常驻状态灯保持静态，避免 WebView2 在空闲和托盘状态下持续合成帧。 */}
           {isDisconnected ? (
             <div className="hidden sm:flex items-center px-3 py-1.5 bg-white border border-slate-200 rounded-md shadow-sm text-xs text-slate-500">
-              <span className="relative flex h-2 w-2 mr-2">
-                {disconnectedStatus.ping && (
-                  <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${disconnectedStatus.color} opacity-75`}></span>
-                )}
-                <span className={`relative inline-flex rounded-full h-2 w-2 ${disconnectedStatus.color}`}></span>
-              </span>
+              <span className={`mr-2 h-2 w-2 rounded-full ${disconnectedStatus.color}`} />
               {disconnectedStatus.text}
             </div>
           ) : (
             <div className="hidden sm:flex items-center px-3 py-1.5 bg-white border border-slate-200 rounded-md shadow-sm text-xs text-slate-500">
-              <span className="relative flex h-2 w-2 mr-2">
-                {proxyRunning && (
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75"></span>
-                )}
-                <span className={`relative inline-flex rounded-full h-2 w-2 ${proxyRunning && proxyPort > 0 ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
-              </span>
+              <span className={`mr-2 h-2 w-2 rounded-full ${proxyRunning && proxyPort > 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} />
               {proxyRunning && proxyPort > 0 ? `代理端口 :${proxyPort}` : '代理未运行'}
             </div>
           )}

@@ -10,7 +10,8 @@ import { LoadingSpinner, ToastProvider, useToast, PortConflictDialog } from '@/s
 import useSSE from '@/shared/hooks/useSSE.js';
 import { fetchRequests, isWailsEnvironment } from '@/services/http/api.js';
 import { getSuspendedRequestsCount, getSuspendedEndpointCounts, getManualRetryRequestsCount, getManualRetryChannelCounts, getCodexSuspendedCount, getPortConflictStatus, resolvePortConflict, subscribeToEvent } from '@/services/wails/index.js';
-import { getClaudeCodeVersion, getCodexVersion } from '@/services/wails/index.js';
+import { getClaudeCodeVersion, getCodexVersion, getSystemStatus } from '@/services/wails/index.js';
+import { startVisibleInterval, watchWindowVisibility, windowVisibility } from '@/services/wails/windowVisibility.js';
 import { buildSuspensionToast } from '@/features/requests/utils/failureSummary.js';
 import { createFailureNotificationAggregator, createFailureNotificationPoller } from '@/features/requests/utils/failureNotifications.js';
 
@@ -48,7 +49,7 @@ const GlobalAlerts = () => {
   const lastCodexSuspendedCountRef = useRef(0);
 
   const pollAlerts = useCallback(async () => {
-    if (!isWailsEnvironment() || inFlightRef.current) {
+    if (!isWailsEnvironment() || windowVisibility.hidden || inFlightRef.current) {
       return;
     }
     inFlightRef.current = true;
@@ -97,8 +98,7 @@ const GlobalAlerts = () => {
     if (!isWailsEnvironment()) {
       return;
     }
-    pollAlerts();
-    const timer = setInterval(pollAlerts, 4000);
+    const stopPolling = startVisibleInterval(pollAlerts, 4000, { immediate: true });
 
     // Codex 挂起数：初始化 + 事件订阅（事件驱动比轮询更及时）
     getCodexSuspendedCount()
@@ -134,7 +134,7 @@ const GlobalAlerts = () => {
     const unsubscribeError = subscribeToEvent('error', (data) => handleNotification({ ...data, level: 'error' }));
 
     return () => {
-      clearInterval(timer);
+      stopPolling();
       if (typeof unsubscribeCodexSuspension === 'function') unsubscribeCodexSuspension();
       if (typeof unsubscribeNotification === 'function') unsubscribeNotification();
       if (typeof unsubscribeError === 'function') unsubscribeError();
@@ -145,6 +145,7 @@ const GlobalAlerts = () => {
 };
 
 function App() {
+  useEffect(watchWindowVisibility, []);
   const [activeTab, setActiveTab] = useState('overview');
   const [requestProvider, setRequestProvider] = useState('');
   const [clientVersions, setClientVersions] = useState({ claude: '', codex: '' });
@@ -221,17 +222,27 @@ function App() {
   // 处理 system:status 事件
   const handleStatusUpdate = useCallback((data) => {
     if (data?.proxy_running !== undefined) {
-      setProxyStatus({
+      const next = {
         running: data.proxy_running,
         port: data.proxy_port || 0,
         host: data.proxy_host || '127.0.0.1'
-      });
+      };
+      setProxyStatus(previous => previous.running === next.running && previous.port === next.port && previous.host === next.host
+        ? previous : next);
       // 注意：不再自动关闭对话框，让用户有时间复制地址
     }
   }, []);
 
   // SSE 连接状态（用于全局状态指示）
   const { connectionStatus } = useSSE(handleStatusUpdate, { events: 'status' });
+
+  // The first native WindowShow can precede the frontend event subscription.
+  useEffect(() => {
+    if (!isWailsEnvironment() || connectionStatus !== 'connected') return;
+    let active = true;
+    getSystemStatus().then(status => { if (active) handleStatusUpdate(status); }).catch(() => {});
+    return () => { active = false; };
+  }, [connectionStatus, handleStatusUpdate]);
 
   const openProviderRequests = useCallback((provider) => {
     setRequestProvider(provider);

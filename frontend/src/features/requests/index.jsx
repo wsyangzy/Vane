@@ -13,6 +13,7 @@ import { useFilters } from './hooks/useFilters.js';
 import { useColumnConfig } from './hooks/useColumnConfig.js';
 import { useTimeRange } from './hooks/useTimeRange.js';
 import { useAutoRefresh } from './hooks/useAutoRefresh.js';
+import { windowVisibility } from '@/services/wails/windowVisibility.js';
 import { FiltersPanel, StatsOverview, RequestsTable, Toolbar, RequestDetailModal } from './components/index.js';
 import RequestRecoveryDialog from './components/RequestRecoveryDialog.jsx';
 import { DEFAULT_FILTERS, PAGINATION_CONFIG } from './utils/constants.js';
@@ -258,7 +259,7 @@ const RequestsPage = ({ initialProvider = '' }) => {
     let lastSnapshot;
 
     const poll = async () => {
-      if (stopped || reading || document.hidden) return;
+      if (stopped || reading || windowVisibility.hidden) return;
       reading = true;
       try {
         const { requests } = await fetchRequests({ request_id: detailRequestId, pageSize: 1 });
@@ -274,19 +275,19 @@ const RequestsPage = ({ initialProvider = '' }) => {
         // Keep the last snapshot while the connection or archive catches up.
       } finally {
         reading = false;
-        if (!stopped && !document.hidden) timer = window.setTimeout(poll, 400);
+        if (!stopped && !windowVisibility.hidden) timer = window.setTimeout(poll, 400);
       }
     };
     const onVisibilityChange = () => {
       window.clearTimeout(timer);
-      if (!document.hidden) void poll();
+      if (!windowVisibility.hidden) void poll();
     };
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    windowVisibility.addEventListener('visibilitychange', onVisibilityChange);
     void poll();
     return () => {
       stopped = true;
       window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      windowVisibility.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [detailIsActive, detailRequestId]);
 
