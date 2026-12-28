@@ -9,6 +9,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "test": "node --test",
+    "test:browser": "node browser/run.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
