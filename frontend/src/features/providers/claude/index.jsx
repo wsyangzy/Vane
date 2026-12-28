@@ -897,11 +897,11 @@ const ChannelsPage = ({ clientVersion, onViewRequests }) => {
       {/* 页面标题 */}
       <div className="mb-3 flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="shrink-0 rounded-lg bg-slate-900 p-1.5 text-white shadow-sm">
+          <div className="shrink-0 text-indigo-600">
             <ClaudeIcon className="h-5 w-5" />
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="text-xl font-bold text-slate-900">Claude 管理</h1>
+              <h1 className="text-lg font-semibold text-slate-900">Claude 管理</h1>
               <ClientVersionBadge provider="claude" version={clientVersion} />
               {headerLastUpdate && (
                 <span className="hidden text-[11px] text-slate-400 min-[75rem]:inline">更新于 {headerLastUpdate}</span>

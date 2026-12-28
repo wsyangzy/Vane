@@ -946,11 +946,11 @@ const PrivacyPage = () => {
       {/* 页面标题 */}
       <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="shrink-0 rounded-lg bg-slate-900 p-1.5 text-white shadow-sm">
+          <div className="shrink-0 text-indigo-600">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="text-xl font-bold text-slate-900">隐私防护</h1>
+            <h1 className="text-lg font-semibold text-slate-900">隐私防护</h1>
             <span className="privacy-status" data-mode={settings.mode}><span />{MODES.find(item => item.value === settings.mode)?.label || settings.mode}<span className="privacy-status-count">{enabledCount} / {rules.length} 条启用</span></span>
           </div>
         </div>

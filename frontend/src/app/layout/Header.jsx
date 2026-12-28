@@ -157,7 +157,7 @@ const Header = ({ activeTab, onTabChange, connectionStatus = 'connected', proxyS
   };
 
   return (
-    <header ref={headerRef} className="relative z-50 shrink-0 border-b border-slate-200/60 bg-white/80 backdrop-blur-xl supports-[backdrop-filter]:bg-white/60">
+    <header ref={headerRef} className="relative z-50 shrink-0 border-b border-slate-200 bg-[#FAFAFA]">
       {isWails && (
         <div onDoubleClick={handleTitlebarDoubleClick} className="desktop-titlebar flex h-8 items-center justify-end border-b border-slate-100 bg-slate-50/70">
           <WindowControls />

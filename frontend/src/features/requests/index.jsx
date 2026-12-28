@@ -299,10 +299,10 @@ const RequestsPage = ({ initialProvider = '' }) => {
       <div className="relative z-30 flex min-h-9 shrink-0 items-center gap-4">
         {/* 页面标题 */}
         <div className="flex min-h-9 shrink-0 self-start items-center gap-2.5">
-          <div className="shrink-0 rounded-lg bg-slate-900 p-1.5 text-white shadow-sm">
+          <div className="shrink-0 text-indigo-600">
             <ListTree className="h-5 w-5" />
           </div>
-          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-slate-900">请求追踪{filters.provider && <span className="rounded-md border border-indigo-100 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium tracking-normal text-indigo-600">{filters.provider === 'codex' ? 'Codex' : 'Claude'}</span>}</h1>
+          <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-900">请求追踪{filters.provider && <span className="rounded-md border border-indigo-100 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium">{filters.provider === 'codex' ? 'Codex' : 'Claude'}</span>}</h1>
         </div>
 
         {/* 工具栏 */}
