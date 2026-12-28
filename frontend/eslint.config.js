@@ -2,6 +2,7 @@ import globals from 'globals'
 import react from 'eslint-plugin-react'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
+import wails from './scripts/eslint/wails-boundary.js'
 
 export default [
   { ignores: ['dist', 'src/bindings'] },
@@ -20,6 +21,7 @@ export default [
       'react': react,
       'react-hooks': reactHooks,
       'react-refresh': reactRefresh,
+      wails,
     },
     settings: {
       react: {
@@ -27,6 +29,7 @@ export default [
       },
     },
     rules: {
+      'wails/generated-imports': 'error',
       ...react.configs.recommended.rules,
       ...react.configs['jsx-runtime'].rules,
       ...reactHooks.configs.recommended.rules,
