@@ -19,10 +19,10 @@
 
 :root {
   --default-contextmenu: hide;
-  --font-caption: 11px;
-  --font-secondary: 12px;
-  --font-body: 13px;
-  --font-heading: 14px;
+  --font-caption: 12px;
+  --font-secondary: 13px;
+  --font-body: 14px;
+  --font-heading: 15px;
   --text-muted: #64748b;
   --duration-quick: 150ms;
   --duration-fast: 250ms;
@@ -124,7 +124,7 @@ html {
 }
 
 body { font-size: var(--font-body); line-height: 1.5; }
-:is(h1, h2, h3, h4) { letter-spacing: -.012em; }
+:is(h1, h2, h3, h4) { letter-spacing: 0; }
 code, pre, .font-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 @layer utilities {

@@ -39,10 +39,12 @@ export default function ChannelSetupDialog({
 }) {
   const dialog = useRef(null);
   const heading = useRef(null);
+  // Capture before child inputs run autoFocus during the initial commit.
+  const returnFocus = useRef(typeof document === 'undefined' ? null : document.activeElement);
   const steps = configuredSteps || CHANNEL_SETUP_STEPS.map((item, index) => provider === 'claude' && index === 4 ? { ...item, label: '确认创建' } : item);
   const current = steps[step];
   useEffect(() => {
-    const previous = document.activeElement;
+    const previous = returnFocus.current;
     return () => { if (previous?.isConnected) previous.focus(); };
   }, []);
   useEffect(() => {

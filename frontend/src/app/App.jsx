@@ -310,15 +310,6 @@ function App() {
       />
 
       <div className="flex h-dvh flex-col overflow-hidden bg-[#FAFAFA] font-sans text-slate-900">
-        {/* 背景纹理 */}
-        <div
-          className="fixed inset-0 pointer-events-none opacity-[0.4]"
-          style={{
-            backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)',
-            backgroundSize: '24px 24px'
-          }}
-        />
-
         {/* 顶部导航 */}
         <Header
           activeTab={activeTab}

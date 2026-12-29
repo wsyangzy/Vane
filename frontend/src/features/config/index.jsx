@@ -108,11 +108,11 @@ const ConfigPage = () => {
       {/* 页面标题 */}
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="shrink-0 rounded-lg bg-slate-900 p-1.5 text-white shadow-sm">
+          <div className="shrink-0 text-indigo-600">
             <FileCog size={20} />
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="text-xl font-bold text-slate-900">系统配置</h1>
+            <h1 className="text-lg font-semibold text-slate-900">系统配置</h1>
             <p className="text-xs text-slate-500">查看当前系统配置参数（只读）</p>
           </div>
         </div>

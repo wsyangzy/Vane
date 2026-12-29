@@ -1,4 +1,4 @@
-import { mappingTargetAllowed, profileChannelIds, ruleDraftIssue } from './dispatchState.js';
+import { mappingTargetAllowed, profileChannelIds, ruleDraftIssue, updateProfileMembers } from './dispatchState.js';
 
 export function moveListItem(items, from, to) {
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= items.length || to >= items.length || from === to) return items;
@@ -13,6 +13,30 @@ export function positionProfileChannel(profile, channelId, position) {
   const next = moveListItem(ids, ids.indexOf(channelId), position);
   if (next === ids) return profile;
   return { ...profile, members: next.flatMap(id => profile.members.filter(member => member.channelId === id)).map((member, index) => ({ ...member, position: index })) };
+}
+
+export function profileGroupIds(profile, channelId, accounts) {
+  return [...new Set([
+    ...profile.members.filter(member => member.channelId === channelId).map(member => member.groupId),
+    ...accounts.filter(account => account.channelId === channelId).map(account => account.groupId),
+  ])];
+}
+
+export function positionProfileGroup(profile, channelId, groupId, position, accounts) {
+  if (!profileChannelIds(profile).includes(channelId)) return profile;
+  const ids = profileGroupIds(profile, channelId, accounts);
+  const next = moveListItem(ids, ids.indexOf(groupId), position);
+  if (next === ids) return profile;
+  // New catalog groups stay unselected when materialized for ordering.
+  const expanded = updateProfileMembers(profile, channelId, ids, {});
+  const members = expanded.members.filter(member => member.channelId === channelId);
+  return {
+    ...profile,
+    members: profileChannelIds(profile).flatMap(id => id === channelId
+      ? next.map(group => members.find(member => member.groupId === group))
+      : profile.members.filter(member => member.channelId === id))
+      .map((member, index) => ({ ...member, position: index })),
+  };
 }
 
 export function positionProfileRule(profile, rowKey, position) {
