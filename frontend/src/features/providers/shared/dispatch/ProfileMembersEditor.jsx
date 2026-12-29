@@ -20,8 +20,15 @@ function GroupTile({ account, member, channelName, groupId, index, count, weight
   const selected = Boolean(member?.enabled);
   const missing = groupId > 0 && !account;
   const name = account?.groupName || (groupId === 0 ? '全部凭证分组' : `分组 ${groupId}（资源不存在）`);
+  const toggleSelection = () => {
+    if (!busy) onChange({ enabled: !selected });
+  };
+  const handleTileClick = (event) => {
+    if (event.target.closest('button, input, label, select, textarea')) return;
+    toggleSelection();
+  };
 
-  return <article {...drag.rowProps(groupId)} className="profile-group-tile" data-active={active} data-missing={missing}>
+  return <article {...drag.rowProps(groupId)} className="profile-group-tile" data-active={active} data-missing={missing} aria-label={`${channelName} / ${name} 参与调度`} onClick={handleTileClick}>
     <div className="profile-group-tile-main">
       <div className="profile-group-rank" aria-label={`${channelName} / ${name} 优先级`}><span>{String(index + 1).padStart(2, '0')}</span><DragHandle label={`拖动凭证 ${channelName} / ${name}`} {...drag.handleProps(groupId)} /></div>
       <label className="profile-group-toggle">
@@ -91,7 +98,7 @@ export default function ProfileMembersEditor({ profile, channels, accounts, busy
   return <section className="profile-members" aria-labelledby={headingId}>
     <div className="profile-members-heading">
       <div className="profile-members-heading-copy"><h3 id={headingId}><Layers size={15} />渠道与凭证编排</h3><span className="profile-members-total">{ids.length} 个渠道 · {enabledCount} / {totalGroupCount} 个凭证参与</span></div>
-      <button ref={addButton} type="button" className="profile-add-channel" aria-haspopup="dialog" disabled={busy} onClick={() => setPickerOpen(true)}><Plus size={13} />添加渠道</button>
+      <Tooltip asChild content="添加渠道"><button ref={addButton} type="button" className="profile-add-channel" aria-label="添加渠道" aria-haspopup="dialog" disabled={busy} onClick={() => setPickerOpen(true)}><Plus size={15} /></button></Tooltip>
     </div>
     {pickerOpen && <ChannelPickerDialog channels={channels} accounts={accounts} selectedIds={ids} busy={busy} onConfirm={confirmChannels} onClose={() => setPickerOpen(false)} returnFocusRef={addButton} />}
     <div className="profile-members-body">
@@ -112,7 +119,7 @@ export default function ProfileMembersEditor({ profile, channels, accounts, busy
               <div className="profile-channel-leading"><DragHandle label={`拖动渠道 ${name}`} {...drag.handleProps(channelId)} /><OrderInput label={`${name} 渠道顺序`} value={index + 1} min={1} max={ids.length} disabled={busy} onCommit={position => onChange(positionProfileChannel(profile, channelId, position - 1))} /></div>
               <div className="profile-channel-heading"><span className="profile-channel-kicker">渠道 {String(index + 1).padStart(2, '0')}</span><h4>{name}</h4><span className="profile-channel-count">凭证分组 <strong>{participating}</strong> / {groupIds.length} 个参与</span></div>
               <div className="profile-channel-transport"><span>上游请求方式</span><CustomSelect size="xs" fullWidth className="w-52 max-w-full" ariaLabel={`${name} 上游请求方式`} value={usesChatCompletions ? 'chat_non_stream' : 'native'} options={upstreamModes} onChange={(value) => updateChannelTransport(channelId, groupIds, value)} disabled={busy} /></div>
-              <div className="profile-channel-tools"><button type="button" className="profile-channel-select-all" disabled={busy || !groupIds.length} aria-label={`${name} ${allSelected ? '取消全选分组' : '全选分组'}`} onClick={() => onChange(updateProfileMembers(profile, channelId, groupIds, { enabled: !allSelected }))}>{allSelected ? <X size={12} /> : <Check size={12} />}{allSelected ? '清空选择' : '全选凭证'}</button><Tooltip asChild content={groupsCollapsed ? '展开凭证分组' : '收起凭证分组'}><button type="button" className="profile-channel-groups-toggle" aria-label={`${groupsCollapsed ? '展开' : '收起'} ${name} 凭证分组`} aria-expanded={!groupsCollapsed} onClick={() => setCollapsedChannels(current => ({ ...current, [channelId]: !groupsCollapsed }))}><ChevronDown size={14} /></button></Tooltip></div>
+              <div className="profile-channel-tools"><Tooltip asChild content={allSelected ? '清空凭证选择' : '全选凭证'}><button type="button" className="profile-channel-select-all" disabled={busy || !groupIds.length} aria-label={`${name} 全选凭证`} aria-pressed={allSelected} onClick={() => onChange(updateProfileMembers(profile, channelId, groupIds, { enabled: !allSelected }))}>{allSelected ? <X size={14} /> : <Check size={14} />}</button></Tooltip><Tooltip asChild content={groupsCollapsed ? '展开凭证分组' : '收起凭证分组'}><button type="button" className="profile-channel-groups-toggle" aria-label={`${groupsCollapsed ? '展开' : '收起'} ${name} 凭证分组`} aria-expanded={!groupsCollapsed} onClick={() => setCollapsedChannels(current => ({ ...current, [channelId]: !groupsCollapsed }))}><ChevronDown size={14} /></button></Tooltip></div>
               <div className="profile-channel-actions"><Tooltip asChild content="上移渠道"><button type="button" className={iconButton} aria-label={`上移渠道 ${name}`} disabled={busy || index === 0} onClick={() => onChange(moveProfileChannel(profile, channelId, -1))}><ArrowUp size={13} /></button></Tooltip><Tooltip asChild content="下移渠道"><button type="button" className={iconButton} aria-label={`下移渠道 ${name}`} disabled={busy || index === ids.length - 1} onClick={() => onChange(moveProfileChannel(profile, channelId, 1))}><ArrowDown size={13} /></button></Tooltip><Tooltip asChild content="从方案移除渠道"><button type="button" className={`${iconButton} hover:!bg-rose-50 hover:!text-rose-600`} aria-label={`移除渠道 ${name}`} disabled={busy} onClick={() => removeChannel(channelId)}><Trash2 size={13} /></button></Tooltip></div>
             </div>
           </div>
